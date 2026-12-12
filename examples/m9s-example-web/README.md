@@ -15,11 +15,36 @@ via `openapi-fetch`.
 | Backend | running on `:3031` | `pnpm --filter @gertsai-examples/m9s-example dev` |
 
 The backend has permissive CORS in dev (moleculer-web defaults) — no extra
-flags required. For the real infra stack (Postgres + pgvector + OpenFGA +
+flags required. The `/contracts` inspector is intentionally standalone: its
+server action runs the local in-memory demos and does not require the backend,
+NATS, or Ollama. For the real infra stack (Postgres + pgvector + OpenFGA +
 Redis + Ollama + NATS) see
 [`../m9s-example/README.md#production-setup`](../m9s-example/README.md#production-setup).
 Mock fallbacks let you boot the backend with `STORAGE_PROVIDER=memory` and
 `AUTH_GATE=allow-all` when iterating on the UI without Docker.
+
+## Contracts inspector
+
+From the repository root, build the shared libraries and the demo module, then
+start just the web server:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter '@gertsai-examples/m9s-example...' build
+pnpm --filter @gertsai-examples/m9s-example-web dev
+```
+
+Leave `LOGGER_GOOGLE` and `HEALTHCHECK_ENABLED` unset or empty for the web
+process. Even the string `false` enables these options in the backend config.
+The inspector declines to run with either enabled rather than initialize
+external logging or health middleware.
+
+Open [Contracts](http://localhost:5173/contracts) and click **Run demos**.
+The server runs the [same examples as the CLI](../m9s-example/scripts/contracts.ts)
+on each POST. Expand **Raw result JSON** to compare the two reads. Rebuild the
+backend example after changing its TypeScript sources. For a test against the
+published packages instead of workspace code, use the
+[standalone consumer](../standalone/released-contracts/README.md).
 
 ## Run
 
@@ -43,8 +68,11 @@ pnpm dev                   # → http://localhost:5173
   `content-type: application/json` defaults.
 - **Tailwind v4** via the `@tailwindcss/vite` plugin (no PostCSS config
   file — v4 ships a first-party Vite plugin). Tokens live in `src/app.css`.
-- **`@sveltejs/adapter-node`** for production builds — emits a standalone
-  Node server suitable for any container runtime.
+- **`@sveltejs/adapter-node`** emits a Node server. Run `pnpm build` in the
+  web example after building its dependencies, then `node build`. Deploy the
+  production dependencies with it, including the built `m9s-example` package
+  and its `dist/scripts` directory. Copying only the web `build/` directory
+  omits the server-side demo module.
 
 ## Route map
 
@@ -54,6 +82,7 @@ pnpm dev                   # → http://localhost:5173
 | `/ingest` | Form action POSTing a document for chunking + embedding | `api.v1.ingest.document` |
 | `/search` | Form action POSTing a top-K query | `api.v1.search.query` |
 | `/docs` | Static list of demo documents (links into `/ingest`) | none |
+| `/contracts` | On-demand inspector for in-memory lifecycle and API contracts | local demo action; no backend |
 
 ## Type-safety story
 
@@ -94,9 +123,17 @@ pnpm test:e2e:install      # one-time — installs chromium
 RUN_E2E=1 pnpm test:e2e    # runs the suite against `pnpm dev`
 ```
 
-The suite spins up the dev server, navigates `/ingest` → `/search` → `/docs`,
-and asserts contract correctness on each form-action round trip. Tests live
-in [`./e2e/`](./e2e/) and skip when `RUN_E2E` is unset.
+The existing backend-dependent flow navigates `/ingest` → `/search` → `/docs`
+and requires the API + Ollama. The contracts inspector test only needs the
+web app and exercises its real POST action, including a second run:
+
+```bash
+pnpm dev                         # in another terminal
+RUN_E2E=1 pnpm exec playwright test e2e/contracts.spec.ts
+```
+
+Tests live in [`./e2e/`](./e2e/). The ingest/search flow remains gated by
+`RUN_E2E=1`; the contracts test has no backend or mock dependency.
 
 ## Wave 10 deferred
 

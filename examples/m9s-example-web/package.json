@@ -19,6 +19,7 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
+    "@gertsai-examples/m9s-example": "workspace:*",
     "@gertsai-examples/m9s-example-api-types": "workspace:*",
     "@inlang/paraglide-js": "^1.11.0",
     "@inlang/paraglide-js-adapter-sveltekit": "^0.6.0",

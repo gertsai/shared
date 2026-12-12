@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { runApiDemo } from './demo-api';
-import { runSolidDemo } from './demo-solid';
+import { runContractDemo } from './contracts';
 
 async function main(): Promise<void> {
-  const solid = await runSolidDemo();
-  const api = await runApiDemo();
-  console.log(JSON.stringify({ solid, api }, null, 2));
+  console.log(JSON.stringify(await runContractDemo(), null, 2));
 }
 
 main().catch((error: unknown) => {

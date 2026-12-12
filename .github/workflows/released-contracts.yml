@@ -1,0 +1,37 @@
+name: Released contracts
+
+on:
+  pull_request:
+    paths:
+      - examples/standalone/released-contracts/**
+      - .github/workflows/released-contracts.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  consumer:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install published versions outside the workspace
+        env:
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp -R examples/standalone/released-contracts "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm install --ignore-scripts --no-audit --no-fund
+      - name: Check the installed contracts without registry credentials
+        run: |
+          cd "$RUNNER_TEMP/consumer"
+          npm test
+          npm start

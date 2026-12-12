@@ -7,7 +7,9 @@ export const entrypoints = [
   'README.md', 'guides/INDEX.md', 'guides/AI-CONSUMER-GUIDE.md',
   'guides/CONSUMING-PACKAGES.ru.md', 'guides/BUILDING-APPS.md',
   'guides/CONSUMER-CONTEXT.md', 'guides/CONTEXT7.md',
-  'guides/api-core/INDEX.md', 'guides/api-core/solid.ru.md',
+  'guides/api-core/INDEX.md', 'guides/api-core/INDEX.ru.md',
+  'guides/api-core/solid.md', 'guides/api-core/solid.ru.md',
+  'examples/standalone/released-contracts/README.md',
   'packages/INDEX.md', 'examples/INDEX.md', 'llms.txt',
 ];
 

@@ -1,0 +1,26 @@
+{
+  "name": "@gertsai-examples/released-contracts-consumer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node ./src/demo.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@gertsai/api-core": "0.10.0",
+    "@gertsai/api-pubsub": "0.3.0",
+    "@gertsai/di": "0.4.0",
+    "@gertsai/entity-queries": "2.0.0",
+    "@gertsai/query-dsl": "3.0.0",
+    "@gertsai/storage-core": "3.0.1",
+    "ioredis": "5.10.1",
+    "moleculer": "0.14.35",
+    "moleculer-repl": "0.7.4",
+    "moleculer-web": "0.10.8",
+    "nats": "2.29.3"
+  }
+}

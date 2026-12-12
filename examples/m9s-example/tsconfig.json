@@ -31,6 +31,6 @@
       }
     ]
   },
-  "include": ["src", "moleculer.config.ts", "project.config.ts"],
+  "include": ["src", "moleculer.config.ts", "project.config.ts", "scripts/contracts.ts"],
   "exclude": ["**/*.test.ts", "**/*.spec.ts", "tests", "dist"]
 }

@@ -210,7 +210,7 @@ method: optional session-guard assertions → fail-closed authZ gate → build e
 
 For applied SOLID examples across three small ports (SSE cleanup ownership,
 optional UID projection and ingest progress), see the
-[RFC-032 guide](api-core/solid.ru.md). These examples keep resources with their
+[RFC-032 guide](api-core/solid.md). These examples keep resources with their
 owner and dependencies behind narrow contracts; they do not require a global
 container or a Firestore-specific API.
 

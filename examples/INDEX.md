@@ -8,6 +8,8 @@ start infrastructure or copy development credentials into production.
 | [Backend and full-stack setup](m9s-example/README.md) | Moleculer service composition, authentication, storage and operational prerequisites |
 | [API contract snapshot](m9s-example-api-types/README.md) | Hand-aligned contract shared with the frontend; read its update instructions |
 | [Web application](m9s-example-web/README.md) | Frontend setup and API consumption |
+| [Contracts inspector](m9s-example-web/README.md#contracts-inspector) | Run the workspace demos in a browser without the API server |
+| [Standalone Node consumer](standalone/released-contracts/README.md) | Test exact published versions from GitHub Packages outside the workspace |
 | [Database migrations](m9s-example/migrations/README.md) | Migration entry point and database prerequisites |
 | [OpenFGA setup](m9s-example/openfga/README.md) | Authorization model and bootstrap requirements |
 

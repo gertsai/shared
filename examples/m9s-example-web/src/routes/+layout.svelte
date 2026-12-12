@@ -20,6 +20,7 @@
     { href: '/ingest', label: () => m.nav_link_ingest() },
     { href: '/search', label: () => m.nav_link_search() },
     { href: '/docs', label: () => m.nav_link_docs() },
+    { href: '/contracts', label: () => m.nav_link_contracts() },
   ] as const;
 
   // Wave 10.B — auth-only nav entry; rendered only when `data.user` is set.
@@ -36,12 +37,12 @@
 <div class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <OfflineBanner />
   <header class="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
-    <div class="mx-auto max-w-6xl px-6 py-4 flex items-center justify-between">
+    <div class="mx-auto max-w-6xl px-6 py-4 flex flex-wrap items-center justify-between gap-3">
       <a href="/" class="text-lg font-semibold text-slate-900 hover:text-blue-600 transition-colors">
         m9s-example <span class="text-slate-400 font-normal">· Wave 9</span>
       </a>
-      <nav aria-label="Primary" class="flex items-center gap-4">
-        <ul class="flex items-center gap-1">
+      <nav aria-label="Primary" class="flex w-full min-w-0 flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end sm:gap-4">
+        <ul class="flex max-w-full flex-wrap items-center gap-1">
           {#each navLinks as link (link.href)}
             <li>
               <a
