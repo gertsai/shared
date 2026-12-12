@@ -33,6 +33,8 @@ packages/*/reports/
 .mcp.json
 .forgeplan/state/
 .forgeplan/anomalies-journal.jsonl
+.forgeplan/tgrep/
+.forgeplan/.constellation-owner-*.lock
 
 # Machine-local credentials and generated tsup configuration bundles
 .claude/settings.local.json

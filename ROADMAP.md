@@ -1,6 +1,32 @@
 # ROADMAP — gertsai/shared
 
-**Status**: pre-v1.0, technically ready, **Phase 1.5 active** — m9s-example expanding to full ecosystem reference demo before production trial.
+## Next release candidates
+
+The [API contracts](guides/api-core/INDEX.md) and [resource ownership examples](guides/api-core/solid.md)
+are already available. The following items are proposals, not published APIs or version commitments.
+
+1. **Measure request stages in the example.** Use `ApiController.wrapStage` with a monotonic
+   clock and an optional histogram. Show the measured stage in the demo. Test that success
+   and failure each produce one duration, that recording cannot mask the original error,
+   and that the only metric label is a fixed stage name. No collector should be required.
+   Start in the example; add a library helper only if a second consumer needs it.
+2. **Verify subscription lifecycle against a broker.** Add an opt-in integration test and
+   a runnable guide for a disposable topic. Cover new and existing subscriptions, startup
+   failure, message receipt and shutdown. Confirm that client options do not update an
+   existing subscription's server settings. Keep the offline demo and default tests independent
+   of broker availability. Document what the emulator cannot verify.
+3. **Evaluate stricter NATS address validation separately.** First test the compatibility
+   matrix for URL-only input, explicit server lists, IPv6 and separate credentials.
+   Demonstrate an opt-in validator with errors that omit the input. Preserve existing
+   defaults and other transports. Defer any incompatible default until a migration path
+   and consumer tests are available.
+
+For each item, ship a working example, targeted tests and English and Russian usage notes
+together. For package changes, include a Changeset, check the packed consumer and preview
+the exact version set before asking for publication approval. After publication, verify the
+[pinned consumer](examples/standalone/released-contracts/README.md) outside the workspace.
+
+## Historical plan
 
 Snapshot (post-Wave-36, Wave 37 setup 2026-05-26):
 - 38 packages, 401 api-core tests, 0 open PRs, 0 known issues
