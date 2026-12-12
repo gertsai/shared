@@ -1,5 +1,13 @@
 # @gertsai/rpc-proxy-builder
 
+## 8.1.1
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+- Updated dependencies [e1c2191]
+  - @gertsai/api-core@0.10.0
+
 ## 8.1.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @gertsai/storage-core CHANGELOG
 
+## 3.0.1
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+  - @gertsai/di@0.4.0
+
 ## 3.0.0
 
 ### Major Changes

@@ -1,5 +1,13 @@
 # @gertsai/config
 
+## 0.1.21
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+- Updated dependencies [e1c2191]
+  - @gertsai/api-core@0.10.0
+
 ## 0.1.20
 
 ### Patch Changes

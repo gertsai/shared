@@ -1,5 +1,14 @@
 # @gertsai/entity-storage
 
+## 7.0.1
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+  - @gertsai/di@0.4.0
+  - @gertsai/storage-core@3.0.1
+  - @gertsai/session@2.1.1
+
 ## 7.0.0
 
 ### Major Changes

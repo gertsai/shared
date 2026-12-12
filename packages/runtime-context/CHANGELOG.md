@@ -1,5 +1,16 @@
 # @gertsai/runtime-context
 
+## 5.0.1
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+- Updated dependencies [e1c2191]
+  - @gertsai/di@0.4.0
+  - @gertsai/errors@0.3.1
+  - @gertsai/session@2.1.1
+  - @gertsai/tenant-resolver@2.0.2
+
 ## 5.0.0
 
 ### Patch Changes
