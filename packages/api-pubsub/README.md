@@ -5,6 +5,18 @@ Tier-2 Google Cloud Pub/Sub topic-subscription lifecycle for `@gertsai/api-core`
 Extracted from `@gertsai/api-core/lib/controller/ApiController.class.ts` in
 Wave 15.C (PRD-052 / EVID-067 §15.C).
 
+## Install
+
+The package manifest marks this package non-private and configures GitHub
+Packages as its publish registry. This metadata does not establish whether a
+release has been published. External consumers need GitHub Packages registry
+configuration and authentication.
+
+`@google-cloud/pubsub`, `bullmq` and `moleculer` are optional runtime peers in
+the package manifest. Its declarations reference types from all three, so
+TypeScript consumers must also make those packages resolvable even when the
+corresponding runtime integration is unused.
+
 ## What's inside
 
 - **Types** — `ApiControllerSubscribedTopics`, `ApiControllerSubscriptions`,
@@ -25,33 +37,69 @@ Wave 15.C (PRD-052 / EVID-067 §15.C).
 - **`stopPubsubSubscriptions(service)`** — drops every entry from
   `service.$subscriptions`. See **EVID-067 §Doctor Strange #5** below.
 
+### Upgrading from 0.2.x
+
+Await subscriber registration before marking a service ready. Setup failures
+now reject startup instead of surfacing after the service has started. Check
+that every configured subscription can be resolved before rolling out the new
+version. Review existing `options` values: the subscriber now applies them
+even when the subscription already exists.
+
+### Propagating subscriber options
+
+`subscribeOnTopic` forwards its client-side subscription options to the SDK handle
+whether the subscription already exists or is created during service startup.
+For example, `flowControl` limits the number and total size of unacknowledged
+messages held by the subscriber:
+
+```ts
+controller.subscribeOnTopic('orders', {
+  name: 'orders-worker',
+  options: {
+    flowControl: {
+      maxMessages: 10,
+      maxBytes: 10 * 1024 * 1024,
+    },
+  },
+  handler: async ({ message }) => {
+    await processOrder(message);
+  },
+});
+```
+
+When options are omitted, the existing behavior remains in effect, including
+message ordering being enabled by default for newly created subscriptions.
+
+When no subscription overrides are needed, pass an empty `options` object to
+`subscribeOnTopic`:
+
+```ts
+controller.subscribeOnTopic('orders', {
+  name: 'orders-worker',
+  options: {},
+  handler: async ({ message }) => processOrder(message),
+});
+```
+
+`flowControl.maxMessages` and `flowControl.maxBytes` are target limits for
+unacknowledged messages, not hard caps: the streaming subscriber can receive a
+batch that temporarily exceeds them.
+
 ## EVID-067 §Doctor Strange #5 — disabled `detachSubscription()` resolution
 
 Pre-extraction `ApiController.stopped()` carried ~17 lines of commented-out
 code that called `subscription.detached()` + `pubSub.detachSubscription(name)`.
 
-**That code referenced an API that does not exist on the standard
-`@google-cloud/pubsub` client** — `detachSubscription` is a Pub/Sub **Lite**
-operation; the regular `PubSub` class does not expose it. If the lines had
-ever been un-commented, shutdown would have thrown `TypeError:
-pubSub.detachSubscription is not a function`.
+The standard `@google-cloud/pubsub` client exposes `detachSubscription`, but
+teardown deliberately does not call it. The SDK operation can drop retained
+messages and is not equivalent to evicting this service's local cache entry.
 
-**Decision (PRD-052 FR-005): the dead code is deleted, not ported.**
+**Decision (PRD-052 FR-005): do not call `detachSubscription` during teardown.**
 
-Why:
-- Standard Pub/Sub subscriptions are server-owned; the client has no
-  explicit "detach" — closing the streaming-pull connection (which happens
-  automatically when the process exits) is the only client-side cleanup.
-- The original snippet was a stale Pub/Sub Lite vestige; migrating to
-  Pub/Sub Lite is a multi-package change out of scope here.
-- The required behaviour — dropping the cached `Subscription` so a
-  subsequent `started()` resolves cleanly — is preserved in
-  `stopPubsubSubscriptions(...)`.
-
-If a future caller needs an explicit detach hook (e.g. for emulator-backed
-integration tests that recycle subscriptions), it can be added as an opt-in
-callback on `stopPubsubSubscriptions(service, { onDetach })` without
-breaking the public API.
+`stopPubsubSubscriptions(...)` removes cached handles from
+`service.$subscriptions`; it does not close their local message streams and
+does not detach the server-side subscription. Local stream shutdown is outside
+this lifecycle helper's current contract.
 
 ## Origin
 

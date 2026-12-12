@@ -153,28 +153,32 @@ export const ingestDocument = defineAction(controller.register('document', {
         return respond(response, 'Document accepted for ingestion', ResponseCode.SUCCESS_CREATED);
       }
 
-      const { chunkCount } = await service.useCase.execute({
-        docId,
-        text,
-        userId,
-        ...(metadata !== undefined && { metadata }),
-        // Session is now always present post Wave 12.E-fix-1 FR-002.
-        session,
-        ...(expectedTenantId !== undefined && { expectedTenantId }),
-      });
+      const { chunkCount } = await service.useCase.execute(
+        {
+          docId,
+          text,
+          userId,
+          ...(metadata !== undefined && { metadata }),
+          // Session is now always present post Wave 12.E-fix-1 FR-002.
+          session,
+          ...(expectedTenantId !== undefined && { expectedTenantId }),
+        },
+        (progress) => {
+          if (progress.stage === 'embedding') {
+            emitSse({ kind: 'embedding', docId, ts: Date.now() });
+            return;
+          }
+          emitSse({
+            kind: 'persisted',
+            docId,
+            ts: Date.now(),
+            detail: `chunkCount=${progress.chunkCount}`,
+          });
+        },
+      );
 
-      // Wave 10.B — inline path runs the full pipeline in this call, so the
-      // four-frame lifecycle is synthesised here. Real embedding/persist
-      // stages happen inside `service.useCase.execute`; this emits the
-      // marker frames around the synchronous boundary so the UI panel
-      // renders the canonical 4-event sequence without backend hooks.
-      emitSse({ kind: 'embedding', docId, ts: Date.now() });
-      emitSse({
-        kind: 'persisted',
-        docId,
-        ts: Date.now(),
-        detail: `chunkCount=${chunkCount}`,
-      });
+      // The use case reports its real pipeline stages through the per-run
+      // observer above. The action owns the terminal `done` frame.
       emitSse({ kind: 'done', docId, ts: Date.now() });
 
       const response: IngestDocumentResponse = {

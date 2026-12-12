@@ -32,8 +32,9 @@
  * Pre-requisite: `pnpm --filter @gertsai-examples/m9s-example run build`
  * MUST have run before this suite (Phase B does this; CI does too).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createRequire } from 'node:module';
+import { devNull } from 'node:os';
 import type { Context, Middleware } from 'moleculer';
 
 // Wave 12.E-fix-2 Phase 2 (PRD-039 FR-002 / EVID-053 H-1): the auth
@@ -44,6 +45,26 @@ import type { Context, Middleware } from 'moleculer';
 // Session fixtures via `meta.testSession` rather than signed tokens).
 process.env.JWT_SECRET ??=
   'test-only-jwt-secret-not-used-for-signing-in-broker.call-suite';
+
+// These broker.call scenarios exercise the offline path, not dev-compose.
+// Configure before CJS modules capture project.config; dotenv preserves these
+// explicit values. Real Redis/Postgres/embedder integrations have separate suites.
+beforeAll(() => {
+  // Disable dotenv file loading before the compiled services/config are
+  // required, so local .env values cannot override this offline fixture.
+  vi.stubEnv('DOTENV_CONFIG_PATH', devNull);
+  vi.stubEnv('REDIS_URL', '');
+  vi.stubEnv('TRANSPORT_TYPE', 'Local');
+  vi.stubEnv('CACHE_DRIVER', 'memory');
+  vi.stubEnv('STORAGE_PROVIDER', 'memory');
+  vi.stubEnv('EMBEDDER_PROVIDER', 'mock');
+  vi.stubEnv('AUTH_GATE', 'allow-all');
+  vi.stubEnv('NODE_ENV', 'test');
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 // REQUEST_CONTEXT_LOCALS_KEY lives on the /moleculer subpath (NOT the root
 // surface — root remains transport-agnostic per ADR-007 §2).

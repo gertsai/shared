@@ -19,8 +19,12 @@ with the following dependencies stripped per **ADR-005 Decision B**:
 ## Install
 
 ```sh
-pnpm add @gertsai/entity-storage @gertsai/storage-core @gertsai/entity-audit @gertsai/session
+pnpm add @gertsai/entity-storage @gertsai/storage-core @gertsai/entity-audit @gertsai/session @gertsai/entity @gertsai/di
 ```
+
+These are the complete peer packages used by `@gertsai/entity-storage`'s
+public API; `@gertsai/storage-core` is required for this package, not an
+optional peer that every `@gertsai/*` consumer must install.
 
 ## Quickstart
 
@@ -195,7 +199,7 @@ Claims and mutation inputs are owned snapshots, not mutable caller aliases.
 | Node | **22 LTS recommended** | Uses `globalThis.crypto.randomUUID()` for default uid generation. |
 | `@gertsai/session` | `workspace:^` | Session identity used by audit builders. |
 | `@gertsai/entity-audit` | `workspace:^` | Builder functions for audit fields. |
-| `@gertsai/storage-core` | `workspace:^` (peer, required) | Canonical `IStorageProvider<Meta>` interface per ADR-005. |
+| `@gertsai/storage-core` | `workspace:^` (peer, required for this package's storage API) | Canonical `IStorageProvider<Meta>` interface per ADR-005. |
 | `@gertsai/di` | `workspace:^` | `IDestroyable` contract. |
 
 ## Migration from Orchestra `orchlab/storage`

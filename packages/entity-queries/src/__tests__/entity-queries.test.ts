@@ -3,12 +3,13 @@
  * Coverage for the validated read-path: lifecycle filtering, safe-query
  * policy, strip projection, guard denial, and the load* choke points.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { InMemoryStorageProvider } from '@gertsai/entity-storage';
 import { whereField, orderBy, limit } from '@gertsai/query-dsl';
 import type { StorageMetadata } from '@gertsai/storage-core';
+import type { RowReader, UidReader } from '../index';
 
 import {
-  DEFAULT_LIFECYCLE,
   DEFAULT_SERVER_FIELDS,
   SCALAR_WHERE_OPS,
   getLive,
@@ -23,15 +24,9 @@ import {
   stripFields,
   stripRows,
 } from '../index';
-import type { RowReader } from '../index';
-
 type Meta = StorageMetadata;
 
-interface FakeReader extends RowReader {
-  getDocsCalls: unknown[];
-}
-
-function makeReader(rows: Record<string, unknown>[]): FakeReader {
+function makeReader(rows: Record<string, unknown>[]) {
   const getDocsCalls: unknown[] = [];
   return {
     getDocsCalls,
@@ -132,13 +127,6 @@ describe('sanitizeConstraints', () => {
     });
   });
 
-  it('appends pinned fields after client constraints', () => {
-    const out = sanitizeConstraints([whereField<Meta, string>('a', '==', 1)], {
-      pinnedFields: { space_uid: 's1' },
-    });
-    const pin = out[out.length - 1] as { field: string; op: string; value: unknown };
-    expect(pin).toEqual({ kind: 'where', field: 'space_uid', op: '==', value: 's1' });
-  });
 });
 
 describe('strip', () => {
@@ -179,6 +167,209 @@ describe('load*', () => {
     ).toBeUndefined();
   });
 
+  it('loadOne preserves an async guard rejection identity before storage', async () => {
+    const reader = makeReader(rows);
+    const getDocSpy = vi.spyOn(reader, 'getDoc');
+    const denial = new Error('async denial');
+
+    await expect(loadOne({
+      reader,
+      path: 'cards',
+      id: 'a',
+      guard: async () => {
+        await Promise.resolve();
+        throw denial;
+      },
+    })).rejects.toBe(denial);
+    expect(getDocSpy).not.toHaveBeenCalled();
+  });
+
+  it('loadOne permits omitted and empty constraints but rejects unsupported constraints after guard, before storage', async () => {
+    const reader = makeReader(rows);
+    const getDoc = vi.spyOn(reader, 'getDoc');
+    await loadOne({ reader, path: 'cards', id: 'a' });
+    await loadOne({ reader, path: 'cards', id: 'a', constraints: [] });
+    expect(getDoc).toHaveBeenCalledTimes(2);
+
+    const guard = vi.fn();
+    await expect(loadOne({
+      reader,
+      path: 'cards',
+      id: 'a',
+      constraints: [whereField<Meta, string>('board_id', '==', 'b1')],
+      guard,
+    })).rejects.toThrow('loadOne does not support query constraints');
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(getDoc).toHaveBeenCalledTimes(2);
+
+    await expect(loadOne({
+      reader,
+      path: 'cards',
+      id: 'a',
+      constraints: 'unsupported' as unknown as ReadonlyArray<unknown>,
+    })).rejects.toThrow('loadOne does not support query constraints');
+    expect(getDoc).toHaveBeenCalledTimes(2);
+  });
+
+  it('loadOne applies every own pin before stripping fields', async () => {
+    const reader = makeReader([
+      { id: 'a', board_id: 'b1', update_action: 'internal' },
+    ]);
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { board_id: 'b1', update_action: 'internal' } },
+      strip: ['board_id', 'update_action'],
+    })).toEqual({ id: 'a' });
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { board_id: 'b2', update_action: 'internal' } },
+    })).toBeUndefined();
+  });
+
+  it('loadOne pins use own literal keys and strict values including null', async () => {
+    const row = Object.assign(Object.create({ inherited: 'yes' }), {
+      id: 'a',
+      'scope.id': 'literal',
+      nullable: null,
+    }) as Record<string, unknown>;
+    const reader = makeReader([row]);
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { 'scope.id': 'literal', nullable: null } },
+    })).toMatchObject({ id: 'a' });
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { inherited: 'yes' } },
+    })).toBeUndefined();
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { missing: undefined } },
+    })).toBeUndefined();
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { absent: null } },
+    })).toBeUndefined();
+    expect(await loadOne({
+      reader: makeReader([{ id: 'a', present: undefined }]),
+      path: 'cards',
+      id: 'a',
+      policy: { pinnedFields: { present: undefined } },
+    })).toBeUndefined();
+  });
+
+  it('loadOne rejects when a later own pin mismatches after the first matches', async () => {
+    const reader = makeReader([{ id: 'a', board_id: 'b1', project_id: 'p2' }]);
+    expect(await loadOne({
+      reader,
+      path: 'cards',
+      id: 'a',
+      policy: { pinnedFields: { board_id: 'b1', project_id: 'p1' } },
+    })).toBeUndefined();
+  });
+
+  it('loadOne checks non-enumerable own string pins', async () => {
+    const reader = makeReader([{ id: 'a', board_id: 'b1' }]);
+    const pinnedFields = { board_id: 'b1' };
+    Object.defineProperty(pinnedFields, 'project_id', {
+      value: 'p1',
+      enumerable: false,
+    });
+
+    expect(await loadOne({
+      reader,
+      path: 'cards',
+      id: 'a',
+      policy: { pinnedFields },
+    })).toBeUndefined();
+  });
+
+
+  it('loadOne object-valued pins compare by identity', async () => {
+    const scope = { id: 'x' };
+    const reader = makeReader([{ id: 'a', scope }]);
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { scope } },
+    })).toMatchObject({ id: 'a' });
+    expect(await loadOne({
+      reader, path: 'cards', id: 'a',
+      policy: { pinnedFields: { scope: { id: 'x' } } },
+    })).toBeUndefined();
+  });
+
+
+  it('loadPage preserves provider-side query behavior with the real in-memory provider', async () => {
+    const reader = new InMemoryStorageProvider<StorageMetadata>();
+    await reader.set('cards', 'a', {
+      id: 'a', board_id: 'b1', project_id: 'p1', entity_status: 'live',
+      update_action: 'internal',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'b', {
+      id: 'b', board_id: 'b1', project_id: 'p2', entity_status: 'live',
+    } as StorageMetadata['write']);
+    const out = await loadPage({
+      reader,
+      path: 'cards',
+      constraints: [whereField<Meta, string>('board_id', '==', 'b1')],
+      policy: { pinnedFields: { project_id: 'p1' } },
+      strip: DEFAULT_SERVER_FIELDS,
+    });
+    expect(out).toEqual([{
+      id: 'a', board_id: 'b1', project_id: 'p1', entity_status: 'live',
+    }]);
+  });
+  it('loadPage excludes other boards, tombstones, and rows outside pinned scope', async () => {
+    const reader = new InMemoryStorageProvider<StorageMetadata>();
+    await reader.set('cards', 'other-board', {
+      id: 'other-board', board_id: 'b2', project_id: 'p1', entity_status: 'live',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'deleted', {
+      id: 'deleted', board_id: 'b1', project_id: 'p1', entity_status: 'deleted',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'other-project', {
+      id: 'other-project', board_id: 'b1', project_id: 'p2', entity_status: 'live',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'a', {
+      id: 'a', board_id: 'b1', project_id: 'p1', entity_status: 'live',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'b', {
+      id: 'b', board_id: 'b1', project_id: 'p1', entity_status: 'live',
+    } as StorageMetadata['write']);
+
+    const out = await loadPage({
+      reader,
+      path: 'cards',
+      constraints: [whereField<Meta, string>('board_id', '==', 'b1')],
+      policy: { pinnedFields: { project_id: 'p1' } },
+    });
+
+    expect(out.map((row) => row.id)).toEqual(['a', 'b']);
+  });
+
+  it('loadPage applies a small limit without letting it hide missing scope filtering', async () => {
+    const reader = new InMemoryStorageProvider<StorageMetadata>();
+    await reader.set('cards', 'wrong-project', {
+      id: 'wrong-project', board_id: 'b1', project_id: 'p2', entity_status: 'live',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'in-scope', {
+      id: 'in-scope', board_id: 'b1', project_id: 'p1', entity_status: 'live',
+    } as StorageMetadata['write']);
+    await reader.set('cards', 'another-in-scope', {
+      id: 'another-in-scope', board_id: 'b1', project_id: 'p1', entity_status: 'live',
+    } as StorageMetadata['write']);
+
+    const out = await loadPage({
+      reader,
+      path: 'cards',
+      constraints: [whereField<Meta, string>('board_id', '==', 'b1')],
+      policy: { pinnedFields: { project_id: 'p1' }, maxLimit: 1 },
+    });
+
+    expect(out).toHaveLength(1);
+    expect(['in-scope', 'another-in-scope']).toContain(out[0]?.id);
+  });
+
+
   it('loadPage throws when the guard denies — before touching storage', async () => {
     const reader = makeReader(rows);
     const getDocsSpy = vi.spyOn(reader, 'getDocs');
@@ -193,21 +384,22 @@ describe('load*', () => {
     ).rejects.toThrow('denied');
     expect(getDocsSpy).not.toHaveBeenCalled();
   });
-
-  it('loadPage sends lifecycle + constraints + pins as ONE query', async () => {
+  it('loadPage preserves an async guard rejection identity before storage', async () => {
     const reader = makeReader(rows);
-    await loadPage({
+    const getDocsSpy = vi.spyOn(reader, 'getDocs');
+    const denial = new Error('async denial');
+
+    await expect(loadPage({
       reader,
       path: 'cards',
-      constraints: [whereField<Meta, string>('board_id', '==', 'b1')],
-      policy: { pinnedFields: { project_id: 'p1' }, maxLimit: 5 },
-    });
-    const q = reader.getDocsCalls[0] as ReadonlyArray<{ kind: string; field?: string; value?: unknown }>;
-    expect(q[0]).toEqual(liveConstraint());
-    expect(q.some((c) => c.field === 'board_id')).toBe(true);
-    expect(q.some((c) => c.field === 'project_id' && c.value === 'p1')).toBe(true);
-    expect(q.some((c) => c.kind === 'limit' && c.value === 5)).toBe(true);
+      guard: async () => {
+        await Promise.resolve();
+        throw denial;
+      },
+    })).rejects.toBe(denial);
+    expect(getDocsSpy).not.toHaveBeenCalled();
   });
+
 
   it('loadPage strips fields off every row', async () => {
     const reader = makeReader(rows);
@@ -220,18 +412,162 @@ describe('load*', () => {
     expect(await loadUids({ reader, path: 't' })).toEqual(['a']);
   });
 
-  it('loadCount delegates to the counter with the full query', async () => {
+  it('loadUids uses ID-only projection with the same guarded, sanitized query', async () => {
     const reader = {
       ...makeReader(rows),
-      count: async (_p: string, q?: unknown) =>
-        (q as ReadonlyArray<unknown>).length,
+      getUids: vi.fn(async (_path: string, _query: unknown, _idField: string) =>
+        ['a', 'b'] as const,
+      ),
     };
-    expect(
-      await loadCount({
-        reader,
-        path: 'cards',
-        constraints: [whereField<Meta, string>('x', '==', 1)],
+    const guard = vi.fn();
+    const constraints = [
+      whereField<Meta, string>('board_id', '==', 'b1'),
+      orderBy<Meta, string>('board_id'),
+      limit<Meta>(50),
+    ];
+
+    await expect(loadUids({
+      reader,
+      path: 'cards',
+      constraints,
+      policy: {
+        allowedFields: new Set(['board_id', 'project_id']),
+        pinnedFields: { project_id: 'p1' },
+        maxLimit: 10,
+      },
+      strip: ['update_action'],
+      idField: 'uid',
+      guard,
+    })).resolves.toEqual(['a', 'b']);
+
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(reader.getUids).toHaveBeenCalledTimes(1);
+    expect(reader.getDocsCalls).toHaveLength(0);
+    expect(reader.getUids).toHaveBeenCalledWith(
+      'cards',
+      expect.arrayContaining([
+        liveConstraint(),
+        { kind: 'where', field: 'board_id', op: '==', value: 'b1' },
+        { kind: 'where', field: 'project_id', op: '==', value: 'p1' },
+        { kind: 'orderBy', field: 'board_id', direction: 'asc' },
+        { kind: 'limit', value: 10 },
+      ]),
+      'uid',
+    );
+  });
+
+  it('loadUids remains structurally typed for plain and projection readers', () => {
+    const plainReader: RowReader = makeReader([]);
+    const projectedReader: RowReader & UidReader = {
+      ...makeReader([]),
+      getUids: async (_path, _query, _idField) => [],
+    };
+    const unusualReader = {
+      ...makeReader([]),
+      getUids: async () => [1],
+    };
+
+    expectTypeOf(loadUids({ reader: plainReader, path: 'cards' }))
+      .toEqualTypeOf<Promise<string[]>>();
+    expectTypeOf(loadUids({ reader: projectedReader, path: 'cards' }))
+      .toEqualTypeOf<Promise<string[]>>();
+    expectTypeOf(loadPage({ reader: unusualReader, path: 'cards' }))
+      .toEqualTypeOf<Promise<Record<string, unknown>[]>>();
+  });
+
+  it('loadUids does not project an ID that strip hides', async () => {
+    const reader = {
+      ...makeReader([{ id: 'a' }]),
+      getUids: vi.fn(async () => ['a'] as const),
+    };
+
+    await expect(loadUids({
+      reader,
+      path: 'cards',
+      strip: ['id'],
+    })).resolves.toEqual([]);
+    expect(reader.getUids).not.toHaveBeenCalled();
+    expect(reader.getDocsCalls).toHaveLength(0);
+  });
+
+  it('loadUids projection denial runs before either reader method', async () => {
+    const reader = {
+      ...makeReader(rows),
+      getUids: vi.fn(async () => ['a'] as const),
+    };
+    const denial = new Error('denied');
+
+    await expect(loadUids({
+      reader,
+      path: 'cards',
+      guard: () => {
+        throw denial;
+      },
+    })).rejects.toBe(denial);
+    expect(reader.getUids).not.toHaveBeenCalled();
+    expect(reader.getDocsCalls).toHaveLength(0);
+  });
+
+  it('loadUids projection failure propagates without fetching full rows', async () => {
+    const reader = {
+      ...makeReader(rows),
+      getUids: vi.fn(async () => {
+        throw new Error('projection failed');
       }),
-    ).toBe(3); // lifecycle + client where + injected limit
+    };
+
+    await expect(loadUids({ reader, path: 'cards' })).rejects.toThrow(
+      'projection failed',
+    );
+    expect(reader.getUids).toHaveBeenCalledTimes(1);
+    expect(reader.getDocsCalls).toHaveLength(0);
+  });
+
+  it('loadUids projection and ordinary reader paths return the same visible IDs', async () => {
+    const sourceRows = [
+      { uid: 'a', update_action: 'hidden', entity_status: 'live' },
+      { uid: 'b', entity_status: 'live' },
+      { uid: 3, entity_status: 'live' },
+    ];
+    const ordinaryReader = makeReader(sourceRows);
+    const projectedReader = {
+      ...makeReader(sourceRows),
+      getUids: vi.fn(async () => ['a', 'b'] as const),
+    };
+    const options = {
+      path: 'cards',
+      idField: 'uid',
+      strip: ['update_action'],
+    } as const;
+
+    const ordinary = await loadUids({ reader: ordinaryReader, ...options });
+    const projected = await loadUids({ reader: projectedReader, ...options });
+
+    expect(projected).toEqual(ordinary);
+    expect(projectedReader.getDocsCalls).toHaveLength(0);
+    expect(ordinaryReader.getDocsCalls).toHaveLength(1);
+  });
+
+  it('loadCount delegates the filtered query and returns the provider count', async () => {
+    const reader = {
+      ...makeReader(rows),
+      count: vi.fn(async (_path: string, _query?: unknown) => 7),
+    };
+
+    await expect(loadCount({
+      reader,
+      path: 'cards',
+      constraints: [whereField<Meta, string>('board_id', '==', 'b1')],
+      policy: { pinnedFields: { project_id: 'p1' } },
+    })).resolves.toBe(7);
+
+    expect(reader.count).toHaveBeenCalledTimes(1);
+    const [path, query] = reader.count.mock.calls[0]!;
+    expect(path).toBe('cards');
+    expect(query).toEqual(expect.arrayContaining([
+      liveConstraint(),
+      { kind: 'where', field: 'board_id', op: '==', value: 'b1' },
+      { kind: 'where', field: 'project_id', op: '==', value: 'p1' },
+    ]));
   });
 });

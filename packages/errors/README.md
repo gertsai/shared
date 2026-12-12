@@ -102,6 +102,12 @@ const { code, message, details } = appErrorToGrpcStatus(err);
 | `grpcStatusForKind` | `/grpc` | `Record<ErrorKind, number>` mapping |
 | `appErrorToGrpcStatus(err)` | `/grpc` | wire-safe gRPC status serializer |
 
+`parseHttpProblemDetails` is best-effort: it maps deliberate statuses such as
+407/408/410/412/413/415/422/451/503 to the closest supported error class.
+Unlisted 4xx statuses become `ValidationError`; unknown 5xx statuses remain
+`InternalError`. The parser cannot infer a more specific domain error from an
+HTTP status alone.
+
 ## Security
 
 - **`toJSON()` is internal** — emits the full `details` and `cause` chain

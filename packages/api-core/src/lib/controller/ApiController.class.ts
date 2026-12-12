@@ -1283,6 +1283,14 @@ export class ApiController<
           }
         }
 
+        this.$subscriptions = {};
+        // Pub/Sub subscription setup must complete before any BullMQ worker
+        // starts consuming jobs. A failed subscription boot rejects service
+        // startup without leaving workers running.
+        if (ApiController._config.pubSub && this.schema.subscriptions) {
+          await bootPubsubSubscriptions(this as any);
+        }
+
         // BullMQ: Create workers for each registered queue handler.
         // Wave 15.B (PRD-051 / EVID-067 §15.B): worker boot delegated to
         // `@gertsai/api-queue.bootQueueWorkers`. Selective worker-mode
@@ -1294,16 +1302,6 @@ export class ApiController<
             enabledWorkers: ApiController._enabledWorkers,
             queueConfig: ApiController._config.queue,
           });
-        }
-
-        this.$subscriptions = {};
-        // Pub/Sub: boot every registered topic subscription.
-        // Wave 15.C (PRD-052 / EVID-067 §15.C): delegated to
-        // `@gertsai/api-pubsub.bootPubsubSubscriptions`. Identical semantics —
-        // resolve topic+subscription via `getSubscription`, attach `message`
-        // and optional event handlers.
-        if (ApiController._config.pubSub && this.schema.subscriptions) {
-          bootPubsubSubscriptions(this as any);
         }
 
         // @ts-ignore
@@ -1340,9 +1338,10 @@ export class ApiController<
         // §Doctor Strange #5): delegated to
         // `@gertsai/api-pubsub.stopPubsubSubscriptions`. The ~17 lines of
         // commented-out `detachSubscription()` cleanup that lived here
-        // pre-extraction were deleted — they referenced a Pub/Sub Lite API
-        // that does not exist on the standard `PubSub` client. See the
-        // `@gertsai/api-pubsub` README for the full rationale.
+        // pre-extraction remain intentionally absent: although the standard
+        // SDK exposes that operation, it can drop retained messages. Teardown
+        // only evicts the service's local subscription cache. See the
+        // `@gertsai/api-pubsub` README for the rationale.
         if (ApiController._config.pubSub && this.$subscriptions) {
           await stopPubsubSubscriptions(this as any);
         }

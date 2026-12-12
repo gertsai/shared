@@ -265,7 +265,7 @@ Override via env vars:
 | `WORKERS_ENABLED`      | `true`                    | `false` → producer-only (jobs added, not consumed here) |
 | `SERVICES`             | _(all)_                   | CSV of service short names (`ingest,search`)            |
 | `WORKERS`              | _(all)_                   | CSV of worker queue names                               |
-| `RLR_ENABLED`          | `true` if REDIS_URL else `false` | gate api-rlr middleware                          |
+| `RLR_ENABLED`          | `false`                   | explicitly enables api-rlr; `REDIS_URL` is also required |
 | `RLR_TIMEFRAME`        | `60000`                   | rate-limit window (ms)                                  |
 | `RLR_LIMIT`            | `100`                     | max requests per window per key                         |
 | `RLR_BURST`            | `5`                       | token-bucket / GCRA burst                               |
@@ -375,6 +375,43 @@ envelope back to the plain `Document` shape. The e2e test that boots a
 real broker is `it.skip`-ed by default — flip it on locally once you
 have run `pnpm run build`.
 
+## Transferred-contract demo
+
+After installing workspace dependencies and building package exports, run
+the self-contained transferred-contract demos from the monorepo root:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm --filter @gertsai-examples/m9s-example demo:contracts
+```
+
+The command prints two sections in one JSON object:
+
+- `solid.progress` goes from `embedding` to `persisted:2` after saving two
+  chunks. The two readers return the same scoped IDs: `solid.ids` and
+  `solid.fullReadIds` are both `["first", "middle"]`. `fullReadCalls` and
+  `projectionCalls` count requests, not rows. `closed: true` means the
+  cleanup scope has removed its event listeners.
+- `api.servers` contains `nats://demo-nats:4222`. `api.paths` describes the
+  OpenAPI operation `POST /api/v1/demo/events`. `api.flowControl` limits the
+  subscriber to 12 messages and 65,536 bytes in its registration settings.
+
+A nonzero exit means the demo could not finish. Check the returned values
+with these tests, which need no network access or credentials:
+
+```bash
+pnpm --filter @gertsai-examples/m9s-example exec vitest run tests/demo-api.test.ts tests/demo-solid.test.ts
+```
+
+Run integration tests separately when their external infrastructure is
+available; otherwise report them as not run rather than treating this
+in-process demo as proof of connectivity.
+
+For future transferred features, ship the working demo, tests for its
+exported behavior, and documentation in both this example README and the
+relevant guide under `guides/api-core/`.
+
 ## Package usage map
 
 | Package                  | Where it appears                                                     |
@@ -395,29 +432,46 @@ their own example or test surface in `packages/*/`.
 ## Rate limiting via `@gertsai/api-rlr`
 
 The example imports `RLRMiddleware` from `@gertsai/api-rlr` and plugs it
-into `mol-services/api.service.ts` `settings.use`. Pipeline-style:
+into `mol-services/api.service.ts` `settings.use`. It is an optional,
+pre-authentication limiter, so its key uses only the direct socket peer:
 
 ```ts
-const rlrUseChain = config.RLR_ENABLED && config.REDIS_URL
-  ? [RLRMiddleware({
-      timeFrame: config.RLR_TIMEFRAME,    // 60_000 ms (1 min)
-      limit:     config.RLR_LIMIT,        // 100 req/window
-      burst:     config.RLR_BURST,        // 5 (GCRA token bucket)
-      strategy:  config.RLR_STRATEGY,     // 'gcra' (default)
-      prefix:    config.RLR_PREFIX,       // 'm9s-example:rlr:'
-      store:     () => new IORedis(config.REDIS_URL, { lazyConnect: true }),
-      bucketKeyResolver: (req) => {
-        // tenant-scoped (X-Tenant-ID), fallback to IP
-        const tenant = req.headers['x-tenant-id'];
-        return tenant ? `tenant:${tenant}` : `ip:${extractIp(req)}`;
-      },
-    })]
-  : [];
+bucketKeyResolver: (req) =>
+  `ip:${extractClientIp(req, {
+    trustRealIp: false,
+    trustForwardedFor: false,
+  })}`,
 ```
 
-Gated on `REDIS_URL` because the only shipped store is Redis-shaped. In
-no-Redis dev mode the chain is empty (no throttling) — RLR re-engages
-automatically once `REDIS_URL` is exported.
+Raw `X-Tenant-ID`, `X-Tenant`, `X-Real-IP`, and `X-Forwarded-For` values do
+not select or reset pre-auth buckets. Tenant scoping must happen after trusted
+authentication; do not key this pre-auth limiter on caller-supplied tenant
+aliases. The SSE handler also applies its own socket-keyed burst budget, JWT/tenant
+match, and concurrent verified-tenant stream cap. These controls are separate
+from the RLR request quota: the request quota counts requests per client and
+endpoint window, while the SSE controls limit connection attempts
+per socket and concurrent open streams per verified tenant. `use: []` on the
+SSE route does not bypass global `settings.use`: moleculer-web 0.10.8 combines
+global and route middleware, so an SSE handshake still passes through
+`api-rlr` when enabled.
+
+For example, the default `RLR_LIMIT=100` allows 100 requests per client and
+endpoint in the default 60-second `RLR_TIMEFRAME`; the SSE defaults independently allow a
+socket burst of 10 attempts per `SSE_RATE_LIMIT_WINDOW_MS` and 50 concurrent
+streams per verified tenant. The built-in gateway limiter remains disabled
+with `rateLimit: null`.
+
+> **SOLID / RFC-032:** [Three applied examples](../../guides/api-core/solid.ru.md)
+> explain the optional ID projection, per-connection cleanup ownership and
+> injected ingest progress callback. The guide is an adaptation of narrow
+> contracts for this example, not a copy of the historical Orchestra code.
+>
+
+The example's built-in gateway limiter is disabled (`rateLimit: null`). When
+enabled, RLR adds a gateway-wide request quota alongside the SSE handler's
+connection-specific limits. RLR is off by default and requires both
+`RLR_ENABLED=true` and `REDIS_URL`; without either setting, no RLR request
+quota is applied.
 
 Env knobs: `RLR_ENABLED`, `RLR_TIMEFRAME`, `RLR_LIMIT`, `RLR_BURST`,
 `RLR_STRATEGY` (`sliding_window` / `fixed_window` / `token_bucket` /

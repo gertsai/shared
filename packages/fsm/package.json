@@ -45,7 +45,7 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "access": "public",

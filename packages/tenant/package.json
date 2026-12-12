@@ -65,7 +65,7 @@
   },
   "devDependencies": {
     "moleculer": "^0.14.35",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "tenant",

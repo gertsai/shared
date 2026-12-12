@@ -2,16 +2,16 @@
 /**
  * @gertsai/entity-queries — validated entity read-path.
  *
- * Port of Orchestra `sdk-admin/entityQueries`: one choke point for
- * `loadOne`/`loadPage`/`loadUids`/`loadCount` that applies guard →
- * safe-query policy → soft-delete lifecycle → provider → strip.
+ * Port of Orchestra `sdk-admin/entityQueries`: one read boundary for guards,
+ * scope, lifecycle and projection. Page/count filters reach the provider;
+ * loadOne checks the fetched row before returning a projected copy.
  *
  * Transports never read the provider directly — they call the loaders,
  * so REST, WS, and queue consumers cannot drift apart in what they
  * authorize or expose.
  */
 
-export type { LifecycleSpec, RowCounter, RowReader } from './reader';
+export type { LifecycleSpec, RowCounter, RowReader, UidReader } from './reader';
 export {
   DEFAULT_LIFECYCLE,
   getLive,

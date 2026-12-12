@@ -11,33 +11,25 @@
  *
  * The pre-Wave-15.C `stopped()` block contained ~17 lines of commented-out
  * code that called `subscription.detached()` + `pubSub.detachSubscription(name)`.
- * **That code was speculatively added against an API that does not exist on the
- * standard `@google-cloud/pubsub` SDK** — `detachSubscription` is a Pub/Sub
- * Lite concept; the regular `PubSub` class has no such method. Calling it
- * unguarded would have raised `TypeError: pubSub.detachSubscription is not a
- * function` at shutdown.
+ * The standard `@google-cloud/pubsub` SDK exposes `detachSubscription`, but
+ * the operation can drop retained messages and is not equivalent to evicting
+ * this service's local subscription cache.
  *
- * Decision (PRD-052 FR-005): **delete the dead code.**
+ * Decision (PRD-052 FR-005): do not call `detachSubscription` during teardown.
  *
  * Rationale:
- *  - Pub/Sub subscriptions in the standard SDK are server-owned; client
- *    "detach" is not a thing in the streaming-pull model. The `Subscription`
- *    object on the client is a long-lived consumer handle; closing the
- *    `MessageStream` (which happens implicitly on process exit) is the only
- *    client-side cleanup required.
- *  - The original commented code referenced a Pub/Sub Lite operation
- *    (`projects.locations.subscriptions.detach`); migrating to Pub/Sub Lite
- *    would require swapping out the entire client and is out of scope.
- *  - The actual cleanup the controller needs — dropping the cached
- *    `Subscription` instance from `$subscriptions` so a subsequent
- *    `started()` re-resolves cleanly — is preserved verbatim below.
+ *  - The SDK detach operation can discard retained messages.
+ *  - This lifecycle only removes the cached `Subscription` reference. It does
+ *    not close the local message stream or detach the server-side subscription.
  *
- * If a future caller needs an explicit detach hook (e.g. for unit-tests that
- * spin up an emulator-backed broker repeatedly), it can be added as an
- * optional callback on `stopPubsubSubscriptions(service, { onDetach })`.
+ * Stream shutdown is intentionally outside this function's current contract.
  */
 
-import type { Message, Subscription } from '@google-cloud/pubsub';
+import type {
+  Message,
+  Subscription,
+  SubscriptionOptions,
+} from '@google-cloud/pubsub';
 import _forIn from 'lodash.forin';
 import type Moleculer from 'moleculer';
 
@@ -51,7 +43,11 @@ import type { SubscriptionSchemaFragment } from './types';
 export type PubsubAwareService = Moleculer.Service & {
   schema: { subscriptions?: Record<string, SubscriptionSchemaFragment | unknown> };
   $subscriptions: Record<string, Subscription>;
-  getSubscription: (subscriptionName: string, topicName: string) => Promise<Subscription>;
+  getSubscription: (
+    subscriptionName: string,
+    topicName: string,
+    options?: SubscriptionOptions,
+  ) => Promise<Subscription>;
 };
 
 /**
@@ -64,51 +60,81 @@ export type PubsubAwareService = Moleculer.Service & {
  *  2. attaches the wrapped handler to `subscription.on('message', ...)`, and
  *  3. attaches any additional event handlers from the fragment's `on` block.
  *
- * Pure side-effect function — populates `service.$subscriptions` indirectly
- * via `getSubscription`.
+ * Resolves after every subscription has been obtained and its message and
+ * optional event listeners have been attached. A setup failure rejects the
+ * returned promise so the service's `started` lifecycle can fail closed.
  *
  * Mirrors the inline `_forIn(this.schema.subscriptions, ...)` block in the
  * pre-Wave-15.C `started()` handler.
  */
-export function bootPubsubSubscriptions(service: PubsubAwareService): void {
+export async function bootPubsubSubscriptions(
+  service: PubsubAwareService,
+): Promise<void> {
   if (!service.schema.subscriptions) return;
 
-  _forIn(service.schema.subscriptions, async (fn: unknown, name: string) => {
-    const fragment = fn as SubscriptionSchemaFragment;
+  const resolvedSubscriptions: Array<{
+    fragment: SubscriptionSchemaFragment;
+    subscription: Subscription;
+  }> = [];
 
+  for (const name in service.schema.subscriptions) {
+    const fragment = service.schema.subscriptions[name] as SubscriptionSchemaFragment;
     const subscription: Subscription = await service.getSubscription(
       fragment.subscriptionName ?? '',
       name,
+      fragment.subscriptionOptions,
     );
+    resolvedSubscriptions.push({ fragment, subscription });
+  }
 
-    subscription.on('message', (message: Message) =>
-      fragment.handler.call(service, subscription, message),
-    );
+  const attachedListeners: Array<() => void> = [];
 
-    if (fragment.on) {
-      Object.entries(fragment.on).forEach(([event, handler]) => {
-        if (event !== 'message' && handler) {
-          // @google-cloud/pubsub Subscription emits a fixed set of named events
-          // (error / close / debug / newListener / removeListener); the runtime
-          // is permissive, so we cast through `any` to preserve the original
-          // calling convention.
-          // oxlint-disable-next-line @typescript-eslint/no-explicit-any
-          subscription.on(event as any, (args: unknown) =>
+  try {
+    for (const { fragment, subscription } of resolvedSubscriptions) {
+      const messageHandler = (message: Message) =>
+        fragment.handler.call(service, subscription, message);
+      subscription.on('message', messageHandler);
+      attachedListeners.push(() => subscription.removeListener('message', messageHandler));
+
+      if (fragment.on) {
+        for (const [event, handler] of Object.entries(fragment.on)) {
+          if (event !== 'message' && handler) {
+            // @google-cloud/pubsub Subscription emits a fixed set of named events
+            // (error / close / debug / newListener / removeListener); the runtime
+            // is permissive, so we cast through `any` to preserve the original
+            // calling convention.
             // oxlint-disable-next-line @typescript-eslint/no-explicit-any
-            (handler as (...a: any[]) => unknown).call(service, args),
-          );
+            const eventHandler = (args: unknown) =>
+              // oxlint-disable-next-line @typescript-eslint/no-explicit-any
+              (handler as (...a: any[]) => unknown).call(service, args);
+            // oxlint-disable-next-line @typescript-eslint/no-explicit-any
+            subscription.on(event as any, eventHandler);
+            attachedListeners.push(() =>
+              // oxlint-disable-next-line @typescript-eslint/no-explicit-any
+              subscription.removeListener(event as any, eventHandler),
+            );
+          }
         }
-      });
+      }
     }
-  });
+  } catch (error) {
+    while (attachedListeners.length > 0) {
+      try {
+        attachedListeners.pop()?.();
+      } catch {
+        // Preserve the subscription setup error if listener rollback also fails.
+      }
+    }
+    throw error;
+  }
 }
 
 /**
  * Teardown all Pub/Sub topic subscriptions attached to this service.
  *
- * Drops every entry from `service.$subscriptions`. See the module-level
- * JSDoc above for why the (previously commented-out) `detachSubscription`
- * call path was deleted rather than implemented.
+ * Drops every entry from `service.$subscriptions` without closing the local
+ * message stream or detaching the server-side subscription. See the
+ * module-level JSDoc for why SDK `detachSubscription` is not used.
  */
 export async function stopPubsubSubscriptions(service: PubsubAwareService): Promise<void> {
   if (!service.$subscriptions) return;

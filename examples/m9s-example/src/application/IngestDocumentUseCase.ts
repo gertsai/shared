@@ -55,6 +55,15 @@ export interface IngestDocumentResult {
   readonly docId: string;
   readonly chunkCount: number;
 }
+/**
+ * Per-run progress events used by transport callers to report real pipeline
+ * stages without moving transport concerns into the use case.
+ */
+export type IngestDocumentProgressEvent =
+  | { readonly stage: 'embedding' }
+  | { readonly stage: 'persisted'; readonly chunkCount: number };
+
+export type IngestDocumentProgress = (event: IngestDocumentProgressEvent) => void;
 
 /**
  * Split text into pseudo-sentence chunks.
@@ -93,7 +102,10 @@ export function splitIntoChunks(text: string): string[] {
 export class IngestDocumentUseCase {
   constructor(private readonly deps: IngestDocumentDeps) {}
 
-  async execute(input: IngestDocumentInput): Promise<IngestDocumentResult> {
+  async execute(
+    input: IngestDocumentInput,
+    onProgress?: IngestDocumentProgress,
+  ): Promise<IngestDocumentResult> {
     const { userId, docId, text, metadata, session, expectedTenantId } = input;
     const { gate, docStore, chunkStore, embedder } = this.deps;
 
@@ -129,6 +141,7 @@ export class IngestDocumentUseCase {
       });
     }
 
+    onProgress?.({ stage: 'embedding' });
     const vectors = await embedder.embed(chunkTexts);
     if (vectors.length !== chunkTexts.length) {
       throw new InternalError({
@@ -151,6 +164,7 @@ export class IngestDocumentUseCase {
     // 4. Persist (document first so a partial failure leaves a recoverable trail)
     await docStore.save(doc);
     await chunkStore.addChunks(chunks);
+    onProgress?.({ stage: 'persisted', chunkCount: chunks.length });
 
     return { docId: doc.id, chunkCount: chunks.length };
   }

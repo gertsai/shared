@@ -16,7 +16,6 @@ import type {
   GertsProcessingStage,
 } from './types';
 import {
-  ERROR_STATUS_CODES,
   GERTS_TYPE_TO_PROBLEM_URN,
   RETRYABLE_ERROR_CODES,
   generateId,
@@ -113,6 +112,92 @@ const RESPONSE_CODE_TO_ERROR_CODE: Record<string, GertsErrorCode> = {
   '503/service_unavailable': 'SERVICE_UNAVAILABLE',
   '504/gateway_timeout': 'TIMEOUT_ERROR',
 };
+/**
+ * Map unrecognized ResponseCodes by their authoritative HTTP status.
+ */
+function errorTypeForStatus(status: number): GertsErrorType {
+  switch (status) {
+    case 401:
+    case 407:
+      return 'authentication_error';
+    case 403:
+    case 451:
+      return 'permission_error';
+    case 404:
+    case 410:
+      return 'not_found_error';
+    case 408:
+    case 504:
+      return 'timeout_error';
+    case 409:
+    case 412:
+      return 'conflict_error';
+    case 422:
+      return 'validation_error';
+    case 429:
+      return 'rate_limit_error';
+    case 503:
+      return 'service_unavailable';
+    default:
+      return status >= 400 && status < 500 ? 'bad_request_error' : 'server_error';
+  }
+}
+
+function errorCodeForStatus(status: number): GertsErrorCode {
+  switch (status) {
+    case 408:
+    case 504:
+      return 'TIMEOUT_ERROR';
+    case 409:
+    case 412:
+      return 'CONFLICT';
+    case 422:
+      return 'VALIDATION_ERROR';
+    case 429:
+      return 'RATE_LIMIT_EXCEEDED';
+    case 503:
+      return 'SERVICE_UNAVAILABLE';
+    default:
+      return status >= 400 && status < 500 ? 'OPERATION_FAILED' : 'INTERNAL_ERROR';
+  }
+}
+
+function isValidHttpStatus(status: unknown): status is number {
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599;
+}
+
+/**
+ * Return a valid HTTP status or a safe server-error status.
+ */
+function getHttpStatus(status: unknown): number {
+  return isValidHttpStatus(status) ? status : 500;
+}
+
+function errorTypeForCode(code: string, status: number): GertsErrorType {
+  return Object.prototype.hasOwnProperty.call(RESPONSE_CODE_TO_ERROR_TYPE, code)
+    ? RESPONSE_CODE_TO_ERROR_TYPE[code]!
+    : errorTypeForStatus(status);
+}
+
+function errorCodeForCode(code: string, status: number): GertsErrorCode {
+  return Object.prototype.hasOwnProperty.call(RESPONSE_CODE_TO_ERROR_CODE, code)
+    ? RESPONSE_CODE_TO_ERROR_CODE[code]!
+    : errorCodeForStatus(status);
+}
+
+function ignoreInvalidRetryableMetadata(value: unknown): unknown {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    !('retryable' in value) ||
+    typeof (value as Record<string, unknown>).retryable === 'boolean' ||
+    (value as Record<string, unknown>).retryable === undefined
+  ) {
+    return value;
+  }
+  return { ...(value as Record<string, unknown>), retryable: undefined };
+}
 
 // ============================================================================
 // Object Type Detection
@@ -333,21 +418,27 @@ export function wrapErrorResponse(
 ): ProblemDetails & { _legacy: Record<string, unknown> } {
   const { ctx, orchResponse, error, path } = options;
 
-  // Extract info using type guard for safe access
-  const info = getOrchestraInfo(orchResponse.info);
+  // Ignore malformed optional retryability metadata without weakening the
+  // public OrchestraInfo guard or discarding otherwise valid response data.
+  const info = getOrchestraInfo(
+    ignoreInvalidRetryableMetadata(orchResponse.info),
+  );
 
-  // Map response code to error type
-  const codeStr = String(info.code || '500/internal_error');
-  const errorType: GertsErrorType =
-    RESPONSE_CODE_TO_ERROR_TYPE[codeStr] ||
-    RESPONSE_CODE_TO_ERROR_TYPE[codeStr.split('/').slice(0, 2).join('/')] ||
-    'server_error';
+  // The upstream HTTP status is authoritative; malformed values fail closed.
+  const status = getHttpStatus(info.http_code);
 
-  // Map to error code
-  const errorCode: GertsErrorCode = RESPONSE_CODE_TO_ERROR_CODE[codeStr] || 'INTERNAL_ERROR';
+  // Preserve exact ResponseCode mappings, then classify by HTTP status.
+  const codeStr = String(info.code || '');
+  const errorType = errorTypeForCode(codeStr, status);
 
-  // Determine if retryable
-  const retryable = RETRYABLE_ERROR_CODES.has(errorCode);
+  // Preserve known codes while avoiding an internal-error label for generic 4xx.
+  const errorCode = errorCodeForCode(codeStr, status);
+
+  // Explicit upstream retryability, including false, takes precedence.
+  const retryable =
+    typeof info.retryable === 'boolean'
+      ? info.retryable
+      : RETRYABLE_ERROR_CODES.has(errorCode);
 
   // Extract tenant from meta using type guard (ctx may be undefined in early middleware errors)
   const tenantId = ctx ? extractTenantId(ctx.meta, '') : '';
@@ -359,9 +450,7 @@ export function wrapErrorResponse(
   // Detect stage
   const stage: GertsProcessingStage | undefined = detectStageFromPath(path);
 
-  // Build ProblemDetails.details — RFC 9457 §3.2 extension members
   const message = info.message || error?.message || 'An error occurred';
-  const status = ERROR_STATUS_CODES[errorType] ?? 500;
   const finalRequestId = requestId || generateRequestId();
 
   const details: Record<string, unknown> = {
@@ -371,7 +460,7 @@ export function wrapErrorResponse(
     requestId: finalRequestId,
     timestamp: new Date().toISOString(),
   };
-  if (errorCode === 'RATE_LIMIT_EXCEEDED') {
+  if (errorCode === 'RATE_LIMIT_EXCEEDED' && retryable) {
     details.retryAfter = 60;
   }
   if (stage !== undefined) {

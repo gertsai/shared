@@ -153,6 +153,8 @@ jobs:
 
       - run: pnpm run attw
 
+      - run: pnpm check:package-consumers
+
       - run: pnpm run depcruise
 
       - name: Refresh the native publication plan after checks

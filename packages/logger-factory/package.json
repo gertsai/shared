@@ -84,8 +84,8 @@
   "devDependencies": {
     "@gertsai/errors": "workspace:*",
     "pino": "^9.0.0",
-    "winston": "^3.0.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12",
+    "winston": "^3.0.0"
   },
   "keywords": [
     "logger",

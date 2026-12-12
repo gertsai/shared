@@ -21,6 +21,15 @@ export interface RowReader {
   getDocs(path: string, query?: unknown): Promise<unknown>;
 }
 
+/** Optional ID-only projection contract for {@link loadUids}. */
+export interface UidReader {
+  getUids(
+    path: string,
+    query: unknown,
+    idField: string,
+  ): Promise<readonly string[]>;
+}
+
 /** Optional counting contract for {@link loadCount}. */
 export interface RowCounter {
   count(path: string, query?: unknown): Promise<number>;

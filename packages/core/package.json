@@ -64,8 +64,8 @@
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
-    "gpt-tokenizer": "^2.5.0",
     "@gertsai/llm-costs": "workspace:*",
+    "gpt-tokenizer": "^2.5.0",
     "llm-info": "^1.0.69",
     "typia": "^11.0.0",
     "zod": "^3.22.0",
@@ -76,7 +76,7 @@
     "@standard-schema/spec": "^1.1.0",
     "ts-patch": "^3.3.0",
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "access": "public",

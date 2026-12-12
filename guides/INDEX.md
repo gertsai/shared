@@ -19,6 +19,7 @@ selection, verification and a complete small recipe.
 | RPC client, typed actions | [RPC proxy builder](../packages/rpc-proxy-builder/README.md) | Selected version's public exports and transport contract |
 | Session, tenant, request identity | [Identity and request context](../packages/INDEX.md#identity-and-request-context) | Selected package's strict helpers and trust boundary |
 | Queues, realtime, workflow registration | [Application guide](BUILDING-APPS.md) | [Service packages](../packages/INDEX.md#services-queues-and-realtime); optional engine requirements |
+| SOLID, scoped resource ownership, optional read ports | [RFC-032 implementation guide](api-core/solid.ru.md) (RU) | Narrow port and application ownership; verify the checkout's package exports |
 | Run the stack, migrations, API snapshot, frontend | [Reference applications](../examples/INDEX.md) | Each example's own prerequisites and commands |
 | Give an assistant project context | [Consumer context template](CONSUMER-CONTEXT.md) | Consumer project's own instructions and installed dependencies |
 
@@ -40,6 +41,8 @@ service. For this repository, use these routes and normal scoped file search
 first. Add an indexer only after measuring an actual retrieval problem.
 
 ## Maintainer and historical material
+
+- [API Core integration and migration](api-core/INDEX.md) (RU) — transport, startup, HTTP errors, scoped reads and an offline demo.
 
 - [Contributing](../CONTRIBUTING.md) — repository development.
 - [Git Flow guide](GIT-FLOW-GUIDE.ru.md) (RU) — contributor workflow.

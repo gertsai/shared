@@ -9,6 +9,7 @@ import { NotFoundError } from '../errors/not-found.js';
 import { RateLimitedError } from '../errors/rate-limited.js';
 import { TimeoutError } from '../errors/timeout.js';
 import { UnauthorizedError } from '../errors/unauthorized.js';
+import { UpstreamFailureError } from '../errors/upstream-failure.js';
 import { ValidationError } from '../errors/validation.js';
 import { redactDetails } from '../redaction.js';
 
@@ -59,10 +60,19 @@ const STATUS_TO_KIND: Readonly<Record<number, ErrorKind>> = {
   401: ErrorKind.UNAUTHORIZED,
   403: ErrorKind.FORBIDDEN,
   404: ErrorKind.NOT_FOUND,
+  407: ErrorKind.UNAUTHORIZED,
+  408: ErrorKind.TIMEOUT,
   409: ErrorKind.CONFLICT,
+  410: ErrorKind.NOT_FOUND,
+  412: ErrorKind.CONFLICT,
+  413: ErrorKind.VALIDATION,
+  415: ErrorKind.VALIDATION,
+  422: ErrorKind.VALIDATION,
   429: ErrorKind.RATE_LIMITED,
+  451: ErrorKind.FORBIDDEN,
   500: ErrorKind.INTERNAL,
   502: ErrorKind.BAD_GATEWAY,
+  503: ErrorKind.UPSTREAM_FAILURE,
   504: ErrorKind.TIMEOUT,
 } as const;
 
@@ -90,11 +100,14 @@ export function appErrorToHttpResponse(err: AppError): {
  * Best-effort reverse mapping: ProblemDetails → concrete AppError subclass.
  *
  * Lookup is by HTTP status (collapsed types make `type` ambiguous on the
- * wire — INTERNAL/UPSTREAM_FAILURE/BAD_GATEWAY all share one URN, so we
- * use status code to pick INTERNAL for 500 and BAD_GATEWAY for 502).
+ * wire — INTERNAL/UPSTREAM_FAILURE/BAD_GATEWAY all share one URN). Deliberate
+ * related statuses map to the closest supported kind; unlisted 4xx statuses
+ * fall back to VALIDATION and unknown 5xx statuses to INTERNAL.
  */
 export function parseHttpProblemDetails(body: ProblemDetails): AppError {
-  const kind = STATUS_TO_KIND[body.status] ?? ErrorKind.INTERNAL;
+  const kind =
+    STATUS_TO_KIND[body.status] ??
+    (body.status >= 400 && body.status < 500 ? ErrorKind.VALIDATION : ErrorKind.INTERNAL);
   const message = body.title || body.detail || 'Error';
   const details = (body.details ?? {}) as Record<string, unknown>;
   const correlationId = body.correlationId;
@@ -120,6 +133,8 @@ export function parseHttpProblemDetails(body: ProblemDetails): AppError {
       return new TimeoutError(ctorOpts);
     case ErrorKind.BAD_GATEWAY:
       return new BadGatewayError(ctorOpts);
+    case ErrorKind.UPSTREAM_FAILURE:
+      return new UpstreamFailureError(ctorOpts);
     case ErrorKind.INTERNAL:
     default:
       return new InternalError(ctorOpts);

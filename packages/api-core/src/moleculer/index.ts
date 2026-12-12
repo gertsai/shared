@@ -20,6 +20,7 @@ export * from '../lib/controller';
 export * from '../lib/define-action';
 export * from './apiGateService.template';
 export * from './openapiService.template';
+export * from './openapi-paths';
 export * from './moleculerConfig.template';
 export * from './types';
 export * from './workflow';

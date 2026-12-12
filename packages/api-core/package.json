@@ -108,10 +108,12 @@
     "@gertsai/core": "workspace:*",
     "@gertsai/logger-factory": "workspace:*",
     "@gertsai/otel": "workspace:*",
-    "@standard-schema/spec": "^1.1.0",
     "@google-cloud/logging-bunyan": "^5.1.0",
     "@r2d2bzh/moleculer-healthcheck-middleware": "^1.0.6",
     "@samchon/openapi": "^4.7.1",
+    "@standard-schema/spec": "^1.1.0",
+    "@types/bunyan": "^1.8.11",
+    "@types/qs": "^6.14.0",
     "bullmq": "^5.34.8",
     "bunyan": "^1.8.15",
     "colorts": "^0.1.63",
@@ -141,12 +143,12 @@
     }
   },
   "devDependencies": {
+    "@gertsai/errors": "workspace:*",
     "@google-cloud/pubsub": "^4.11.0",
     "@ryoppippi/unplugin-typia": "^2.6.5",
-    "@types/bunyan": "^1.8.11",
     "@types/lodash.forin": "^4.4.9",
     "@types/lodash.merge": "^4.6.9",
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   }
 }

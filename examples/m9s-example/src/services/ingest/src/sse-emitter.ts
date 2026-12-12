@@ -25,6 +25,7 @@
  *   contribute to listener growth.
  */
 import { EventEmitter } from 'node:events';
+import { createAppLogger } from '../../../shared/logger';
 
 /**
  * SSE event kind — discriminates pipeline lifecycle stages reported to the UI.
@@ -48,6 +49,8 @@ export interface SseEvent {
   readonly ts: number;
   readonly detail?: string;
 }
+
+const logger = createAppLogger('sse-emitter');
 
 const emitter = new EventEmitter();
 // Wave 11.A FR-004: lift the node-level cap to 200 since the *real* throttle
@@ -150,10 +153,36 @@ function recordReplayEvent(event: SseEvent): void {
  *
  * @param event lifecycle event; payload is forwarded as-is.
  */
+function deliverToSubscriber(
+  listener: (event: SseEvent) => void,
+  event: SseEvent,
+  receiver?: EventEmitter,
+): void {
+  try {
+    if (receiver !== undefined) {
+      listener.call(receiver, event);
+    } else {
+      listener(event);
+    }
+  } catch {
+    // Subscriber code is outside the producer's trust boundary. Log only
+    // the public event kind; listener errors may contain private payloads.
+    logger.error('[sse-emitter] subscriber failed while delivering event', {
+      eventKind: event.kind,
+    });
+  }
+}
+
+function emitToSubscribers(topic: string, event: SseEvent): void {
+  for (const listener of emitter.rawListeners(topic)) {
+    deliverToSubscriber(listener as (event: SseEvent) => void, event, emitter);
+  }
+}
+
 export function emitSse(event: SseEvent): void {
   recordReplayEvent(event);
-  emitter.emit(event.docId, event);
-  emitter.emit(WILDCARD_TOPIC, event);
+  emitToSubscribers(event.docId, event);
+  emitToSubscribers(WILDCARD_TOPIC, event);
 }
 
 /**
@@ -196,7 +225,7 @@ export function subscribe(
   if (currentSize >= MAX_SUBSCRIBERS_PER_TENANT) {
     // Synchronously deliver the sentinel; caller will end the response.
     // Returned thunk is a no-op (nothing to unregister).
-    fn({
+    deliverToSubscriber(fn, {
       kind: 'error',
       docId,
       ts: Date.now(),
@@ -216,7 +245,7 @@ export function subscribe(
   const buffered = buffers.get(docId);
   if (buffered) {
     for (const event of buffered.events) {
-      fn(event);
+      deliverToSubscriber(fn, event);
     }
     if (buffered.terminal) {
       // No live listener registration — the stream is finished.

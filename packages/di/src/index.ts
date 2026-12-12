@@ -8,3 +8,4 @@ export * from './manager';
 export * from './guards';
 export * from './destroy';
 export * from './inference';
+export * from './cleanupScope';

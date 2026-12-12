@@ -6,6 +6,9 @@ import { InternalError } from '../errors/internal.js';
 import { NotFoundError } from '../errors/not-found.js';
 import { UnauthorizedError } from '../errors/unauthorized.js';
 import { ValidationError } from '../errors/validation.js';
+import { ForbiddenError } from '../errors/forbidden.js';
+import { TimeoutError } from '../errors/timeout.js';
+import { UpstreamFailureError } from '../errors/upstream-failure.js';
 import {
   appErrorToHttpResponse,
   httpStatusForKind,
@@ -99,6 +102,47 @@ describe('parseHttpProblemDetails', () => {
       status: 599,
     });
     expect(parsed).toBeInstanceOf(InternalError);
+  });
+});
+
+describe('parseHttpProblemDetails status categories', () => {
+  it('maps deliberate related statuses to their supported error categories', () => {
+    const cases = [
+      [407, UnauthorizedError],
+      [408, TimeoutError],
+      [410, NotFoundError],
+      [412, ConflictError],
+      [413, ValidationError],
+      [415, ValidationError],
+      [422, ValidationError],
+      [451, ForbiddenError],
+      [503, UpstreamFailureError],
+    ] as const;
+
+    for (const [status, ErrorClass] of cases) {
+      const parsed = parseHttpProblemDetails({
+        type: 'urn:custom',
+        title: `status ${status}`,
+        status,
+      });
+      expect(parsed).toBeInstanceOf(ErrorClass);
+    }
+  });
+
+  it('uses ValidationError for unlisted client statuses and InternalError for unknown server statuses', () => {
+    const client = parseHttpProblemDetails({
+      type: 'urn:custom',
+      title: 'custom client failure',
+      status: 418,
+    });
+    const server = parseHttpProblemDetails({
+      type: 'urn:custom',
+      title: 'custom server failure',
+      status: 599,
+    });
+
+    expect(client).toBeInstanceOf(ValidationError);
+    expect(server).toBeInstanceOf(InternalError);
   });
 });
 

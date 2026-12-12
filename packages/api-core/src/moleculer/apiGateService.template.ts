@@ -168,6 +168,7 @@ export const createApiService = (
       delete (payload as Record<string, unknown>)._legacy;
 
       if (!stringify) {
+        res.statusCode = problem.status;
         return payload;
       }
 
@@ -179,7 +180,7 @@ export const createApiService = (
         res.setHeader('X-Request-ID', requestId);
       }
 
-      return res.writeHead(info.http_code).end(JSON.stringify(payload));
+      return res.writeHead(problem.status).end(JSON.stringify(payload));
     }
 
     // Raw response handling (streaming, file downloads)
@@ -350,7 +351,31 @@ export const createApiService = (
   // `settings.use`.
   const mixins = [MoleculerWebMixin];
 
-  return merge(
+  const defaultRateLimit = {
+    window: 60 * 1000,
+    limit: 30,
+    headers: true,
+    // The default gateway bucket is keyed only by the direct socket peer.
+    // Forwarding headers are caller-controlled unless a trusted ingress
+    // strips/replaces them. Consumers behind a trusted ingress may replace
+    // this key via settings.rateLimit.key, but must configure the ingress to
+    // sanitize every trusted client-IP header before enabling trust.
+    key: (req: IncomingRequest) =>
+      extractClientIp(req as Parameters<typeof extractClientIp>[0], {
+        trustRealIp: false,
+        trustForwardedFor: false,
+      }),
+    handler(req: IncomingRequest, res: GatewayResponse /*, next*/) {
+      return sendResponse(
+        res,
+        new OrchestraApiResponse(ResponseCode.TOO_MANY_REQUESTS),
+        true,
+        req,
+      );
+    },
+  };
+
+  const service = merge(
     {
       version: options.version,
       name: options.name,
@@ -370,33 +395,7 @@ export const createApiService = (
         etag: true,
         optimizeOrder: true,
         server: true,
-        rateLimit: {
-          window: 60 * 1000,
-          limit: 30,
-          headers: true,
-          // EVID-043 Security C2 fix (CWE-345 / CWE-770): use the hardened
-          // `extractClientIp` helper instead of trusting raw X-Forwarded-For.
-          // Previous code accepted any XFF header value as-is — attackers
-          // rotating the header bypassed the limit trivially. extractClientIp
-          // validates octet ranges, rejects CR/LF/NUL injection, and selects
-          // the LAST IP from the XFF chain (which is the trusted proxy hop).
-          //
-          // Cast: moleculer-web's `IncomingRequest.socket.remoteAddress` is
-          // typed as `string | undefined` (Node http types), while our
-          // helper accepts the optional shape `{ remoteAddress?: string }`.
-          // Structurally compatible at runtime; the cast bridges the
-          // TS-only mismatch in the optionality declaration.
-          key: (req: IncomingRequest) =>
-            extractClientIp(req as Parameters<typeof extractClientIp>[0]),
-          handler(req: IncomingRequest, res: GatewayResponse /*, next*/) {
-            return sendResponse(
-              res,
-              new OrchestraApiResponse(ResponseCode.TOO_MANY_REQUESTS),
-              true,
-              req,
-            );
-          },
-        },
+
         cors: {
           // EVID-043 Security C3 fix (CWE-942 Permissive CORS): parse env
           // ALLOWED_ORIGINS as a comma-separated allowlist. Empty list +
@@ -422,9 +421,9 @@ export const createApiService = (
             ? undefined // Let moleculer-web handle raw responses
             : (
                 ctx: Moleculer.Context,
+                _route: unknown,
                 req: IncomingRequest,
                 res: GatewayResponse,
-                _route: unknown,
                 { code, data, success, raw }: ActionHandlerResponse<unknown>,
               ) => {
                 const orchResponse = new OrchestraApiResponse(
@@ -439,8 +438,20 @@ export const createApiService = (
           return sendError(res, err, req);
         },
         ...options.settings,
+        rateLimit: defaultRateLimit,
       },
     } as ServiceSchema<ApiSettingsSchema>,
     options,
   );
+
+  // lodash.merge is recursive, so a later merge of the whole consumer schema
+  // can accidentally re-merge the partial rateLimit object. Reapply this one
+  // setting deliberately: partial options retain every unspecified default,
+  // while explicit null remains the opt-out.
+  service.settings!.rateLimit =
+    options.settings?.rateLimit === null
+      ? null
+      : merge(defaultRateLimit, options.settings?.rateLimit);
+
+  return service;
 };
