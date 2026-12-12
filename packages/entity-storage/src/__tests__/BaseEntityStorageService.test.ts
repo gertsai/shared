@@ -473,17 +473,12 @@ describe('BaseEntityStorageService — per-method batch/transaction routing (F-8
 });
 
 describe('BaseEntityStorageService — pluggable logger (F-9)', () => {
-  const makeRecordingLogger = (): StorageLogger & {
-    debug: ReturnType<typeof vi.fn>;
-    info: ReturnType<typeof vi.fn>;
-    warn: ReturnType<typeof vi.fn>;
-    error: ReturnType<typeof vi.fn>;
-  } => ({
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-  });
+  const makeRecordingLogger = () => ({
+    debug: vi.fn<StorageLogger['debug']>(),
+    info: vi.fn<StorageLogger['info']>(),
+    warn: vi.fn<StorageLogger['warn']>(),
+    error: vi.fn<StorageLogger['error']>(),
+  }) satisfies StorageLogger;
 
   class LoggedUsersStorage extends BaseEntityStorageService<UserMeta> {
     constructor(

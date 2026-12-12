@@ -97,6 +97,8 @@ jobs:
 
       - run: pnpm typecheck
 
+      - run: pnpm check:package-consumers
+
   lint:
     name: ESLint
     runs-on: ubuntu-latest

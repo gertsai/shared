@@ -25,6 +25,7 @@
     "publint": "pnpm -r --filter './packages/*' exec publint --strict",
     "attw": "pnpm -r --filter './packages/*' exec attw --pack . --ignore-rules cjs-resolves-to-esm",
     "depcruise": "pnpm --filter @gertsai-examples/m9s-example exec depcruise --config .dependency-cruiser.cjs src",
+    "check:package-consumers": "node .github/scripts/check-package-consumers.mjs",
     "moon:build": "moon run :build",
     "moon:test": "moon run :test",
     "changeset": "changeset",
@@ -45,11 +46,15 @@
     "eslint-plugin-boundaries": "^6.0.2",
     "oxlint": "^1.63.0",
     "publint": "^0.3.18",
+    "semver": "^7.8.5",
     "tsup": "^8.5.1",
     "typescript": "5.9.3",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "pnpm": {
+    "overrides": {
+      "moleculer-web>body-parser": "^1.20.9"
+    },
     "onlyBuiltDependencies": [
       "bcrypt"
     ]

@@ -8,8 +8,8 @@ Unified errors, response envelope, controller class, Moleculer mixins, OpenAPI m
 and diagnostics — the layer everything HTTP-shaped sits on.
 
 [![Tier](https://img.shields.io/badge/tier-4-orange?style=flat-square)](#status)
-[![Build](https://img.shields.io/badge/build-tspc-blue?style=flat-square)](#status)
-[![Status](https://img.shields.io/badge/status-internal-lightgrey?style=flat-square)](#status)
+[![Build](https://img.shields.io/badge/build-tsup-blue?style=flat-square)](#status)
+[![Registry](https://img.shields.io/badge/registry-GitHub%20Packages-blue?style=flat-square)](#status)
 
 </div>
 
@@ -50,8 +50,11 @@ If a Gerts service speaks HTTP, it speaks through this package.
 
 ## Install
 
-`@gertsai/api-core` is a workspace package — depend on it via pnpm workspace
-protocol.
+Use `workspace:*` only when consuming `@gertsai/api-core` inside this pnpm
+monorepo. The package manifest marks it non-private and configures GitHub
+Packages as its publish registry. That metadata does not establish whether a
+release has been published; external consumers need GitHub Packages registry
+access and authentication.
 
 ```jsonc
 // package.json
@@ -60,10 +63,12 @@ protocol.
     "@gertsai/api-core": "workspace:*"
   },
   "peerDependencies": {
-    "moleculer": "^0.14.35",
-    "moleculer-web": "^0.10.6",
-    "moleculer-repl": "^0.7.3",
+    "@google-cloud/pubsub": "^4.0.0",
+    "@moleculer/workflows": "^0.1.2",
     "ioredis": "^5.8.0",
+    "moleculer": "^0.14.35",
+    "moleculer-repl": "^0.7.3",
+    "moleculer-web": "^0.10.6",
     "nats": "^2.13.1"
   }
 }
@@ -74,8 +79,14 @@ pnpm install
 pnpm --filter @gertsai/api-core build
 ```
 
-The package builds with `tspc` (`ts-patch` + `typescript-transform-paths`) and
-runs `ts-patch install` on `postinstall` — see [Status](#status).
+`@google-cloud/pubsub` and `@moleculer/workflows` are optional peers in the
+package metadata. The other listed peers are required. The `/moleculer`
+entrypoint's declarations reference Pub/Sub types through the controller
+surface, so strict TypeScript consumers may also need `@google-cloud/pubsub`
+even when not using Pub/Sub at runtime.
+
+The package builds with tsup; its manifest declares `build`, `typecheck` and
+`lint` scripts and no `ts-patch` postinstall step.
 
 ## Quickstart
 
@@ -232,6 +243,142 @@ broker.createService(createOpenApiService(openapi));
 
 await broker.start();
 ```
+
+### NATS credentials
+
+When NATS credentials are supplied separately, `createMoleculerConfig` converts
+the configured URL list into `servers` and keeps credentials in the NATS
+options. URL-only settings remain URLs, including credentials embedded in a
+URL. A caller-provided `servers` list takes precedence over any merged URL.
+
+```bash
+TRANSPORT_TYPE=Nats
+TRANSPORT_NATS_URL='nats://nats-1.example.test:4222,nats://[::1]:4223'
+TRANSPORT_NATS_USERNAME='service-user'
+TRANSPORT_NATS_PASSWORD='service-password'
+```
+
+For a broker override, use the native NATS transporter options:
+
+```ts
+import { ServiceBroker } from 'moleculer';
+import { createMoleculerConfig } from '@gertsai/api-core/moleculer';
+
+const broker = new ServiceBroker(
+  createMoleculerConfig({
+    transporter: {
+      type: 'NATS',
+      options: {
+        servers: ['nats://nats-1.example.test:4222'],
+        user: 'service-user',
+        pass: 'service-password',
+      },
+    },
+  }),
+);
+```
+
+### Opt-in OpenAPI paths
+
+`createOpenApiPaths` projects only registered actions with an explicit
+`openapi` entry. `openapi.path` is the public route; it is not inferred from a
+service or gateway mount. The registered REST action supplies the HTTP method
+and the action's stable path supplies `operationId`.
+
+```ts
+import {
+  ApiController,
+  createOpenApiPaths,
+  createOpenApiService,
+  type OpenApiActionOptions,
+} from '@gertsai/api-core/moleculer';
+import typia from 'typia';
+
+const controller = new ApiController({ version: 'v1', name: 'documents' });
+
+const getDocument = controller.register('getDocument', {
+  auth: 'required',
+  rest: 'GET /:id',
+  params: typia.createValidate<{ id: string }>(),
+  response: typia.createValidate<{ id: string; title: string }>(),
+  openapi: {
+    enabled: true,
+    path: '/api/v1/documents/{id}',
+    summary: 'Get a document',
+    description: 'Returns a document by its identifier.',
+    responses: {
+      '200': {
+        description: 'Document returned',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+              },
+              required: ['id', 'title'],
+            },
+          },
+        },
+      },
+    },
+  } satisfies OpenApiActionOptions,
+  handler({ respond, params }) {
+    return respond({ id: params.id, title: 'Example' });
+  },
+});
+
+const paths = createOpenApiPaths([getDocument]);
+const schema = {
+  openapi: '3.1.0',
+  info: { title: 'Documents API', version: '1.0.0' },
+  paths,
+} satisfies Parameters<typeof createOpenApiService>[0];
+
+broker.createService(createOpenApiService(schema));
+```
+
+The helper changes `:id` and `{id}` path placeholders to OpenAPI `{id}` syntax.
+It adds a required string path parameter when one is not supplied and marks an
+inline supplied path parameter as required. Path-parameter references must be
+inline because the helper has no document components to resolve; operations
+with path placeholders and referenced parameters are rejected. Unsupported
+templates, such as optional or wildcard parameters, are rejected rather than
+published with a misleading contract. Disabled and undocumented actions,
+actions without REST routes, and actions whose visibility is not unset or
+`published` are skipped. The helper does not mutate registration metadata.
+`createOpenApiService` still accepts caller-built documents and does not
+automatically expose registered actions.
+
+The built-in gateway rate-limit key uses the direct socket peer and ignores
+`X-Real-IP` and `X-Forwarded-For`. The exported `extractClientIp` helper keeps
+its existing trust-by-default options for consumers that explicitly need them.
+If a gateway is behind a trusted ingress, override `settings.rateLimit.key`
+only when that ingress strips and replaces **all** client-IP headers the key
+trusts, and direct access to the gateway is blocked. Only the sanitizing
+ingress may reach the origin; otherwise verify the socket peer before
+trusting any forwarding header. Keep socket-based keys for untrusted peers.
+
+```ts
+createApiService({
+  name: 'api',
+  version: 'v1',
+  settings: {
+    rateLimit: {
+      key: (req) =>
+        extractClientIp(req, {
+          trustRealIp: true,
+          trustForwardedFor: true,
+        }),
+    },
+  },
+}, packageJson);
+```
+
+When moving from header-derived to socket-derived keys, existing proxy-based
+buckets split or coalesce according to the socket peer seen by the gateway;
+plan for that bucket migration rather than assuming the old identities persist.
 
 ## Action pipeline (Wave 27)
 
@@ -395,15 +542,16 @@ See `SPEC-021` for the frozen per-stage behaviour contract.
 
 ## Status
 
-- **Tier 4** in the Gerts shared graph — depends on `@gertsai/core` and
-  `@gertsai/auth-openfga`.
-- **Build**: `tspc` (TypeScript with `ts-patch` + `typescript-transform-paths`).
-  Consumers must keep `ts-patch` available; the package runs
-  `ts-patch install -s` on `postinstall`. Use `pnpm build` (one-shot) or
-  `pnpm dev` / `pnpm build:watch` (watch).
-- **Peer deps**: `moleculer ^0.14.35`, `moleculer-web ^0.10.6`,
-  `moleculer-repl ^0.7.3`, `ioredis ^5.8.0`, `nats ^2.13.1`.
-- **Private** workspace package — not published to npm.
+- **Tier 4** in the Gerts shared graph.
+- **Package**: version `0.9.1`, `private: false`; metadata marks it public and
+  sets `publishConfig.registry` to GitHub Packages. This describes the
+  configured publication target, not whether a release has already been
+  published.
+- **Build**: tsup; the manifest declares `build`, `typecheck` and `lint`
+  scripts. No `ts-patch` postinstall is required.
+- **Peers**: `moleculer ^0.14.35`, `moleculer-web ^0.10.6`,
+  `moleculer-repl ^0.7.3`, `ioredis ^5.8.0` and `nats ^2.13.1` are required;
+  `@google-cloud/pubsub ^4.0.0` and `@moleculer/workflows ^0.1.2` are optional.
 - **Wave 16.A**: the legacy `MX()` OAuth mixin and the entire
   `./lib/oauth` module were removed. `apiGateService.template.ts` no
   longer mounts any auth mixin by default — consumers wanting auth must
@@ -416,4 +564,4 @@ See `SPEC-021` for the frozen per-stage behaviour contract.
 
 ## License
 
-MIT — see [LICENSE](../../LICENSE).
+Apache-2.0 — see [LICENSE](../../LICENSE).

@@ -46,7 +46,7 @@ import type { IngestServiceContext } from '../../types';
  * plus the standard Moleculer.Service surface (logger, broker, ...).
  */
 type IngestQueueThis = IngestServiceContext &
-  Pick<Moleculer.Service, 'logger' | 'broker'>;
+  Pick<Moleculer.Service, 'logger' | 'broker'> & { readonly _destroyed?: boolean };
 
 // =============================================================================
 // Public Constants & Job Shapes
@@ -106,17 +106,8 @@ controller.registerWorker(INGEST_QUEUE_NAME, [
     ): Promise<ProcessDocumentJobResult> {
       const job = ctx.job;
       const payload = job.data;
-      // Wave 12.E-fix-2 Phase 2 (PRD-039 FR-006 / EVID-053 H-3): destroyed
-      // re-check helper. Moleculer doesn't track a built-in `_destroyed`
-      // boolean — the lifecycle's `addStoppedHandler` flips it
-      // (`services/ingest/lifecycle.ts`) so workers short-circuit cleanly
-      // mid-shutdown. We capture `this` once and re-read the flag inside
-      // a closure so each call refreshes the read (TS would otherwise
-      // narrow the type after the first check and reject subsequent
-      // comparisons as `false | undefined === true`).
-      const serviceRef: IngestQueueThis = this;
-      const isDestroyed = (): boolean =>
-        (serviceRef as { _destroyed?: boolean })._destroyed === true;
+      // The stop hook may run during any await.
+      const isDestroyed = (): boolean => this._destroyed === true;
 
       this.logger?.info?.(
         `[ingest queue] worker handling job ${job.id} (docId=${payload.docId}, ` +
@@ -124,43 +115,42 @@ controller.registerWorker(INGEST_QUEUE_NAME, [
       );
 
       try {
-        // Wave 12.E-fix-2 Phase 2 (PRD-039 FR-005 / EVID-053 H-2): emit
-        // `embedding` BEFORE the use case runs — mirrors the inline path
-        // (`actions/ingest-document.action.ts:162`). Subscribers added via
-        // `subscribe(docId, tenantId, fn)` see the lifecycle in source
-        // order regardless of inline vs queue mode.
-        emitSse({ kind: 'embedding', docId: payload.docId, ts: Date.now() });
+        const { docId, chunkCount } = await this.useCase.execute(
+          {
+            userId: payload.userId,
+            docId: payload.docId,
+            text: payload.text,
+            ...(payload.metadata !== undefined && { metadata: payload.metadata }),
+          },
+          (progress) => {
+            if (isDestroyed()) return;
+            if (progress.stage === 'embedding') {
+              emitSse({ kind: 'embedding', docId: payload.docId, ts: Date.now() });
+              return;
+            }
+            emitSse({
+              kind: 'persisted',
+              docId: payload.docId,
+              ts: Date.now(),
+              detail: `chunkCount=${progress.chunkCount}`,
+            });
+          },
+        );
 
-        const { docId, chunkCount } = await this.useCase.execute({
-          userId: payload.userId,
-          docId: payload.docId,
-          text: payload.text,
-          ...(payload.metadata !== undefined && { metadata: payload.metadata }),
-        });
-
-        // Wave 12.E-fix-2 Phase 2 (PRD-039 FR-006 / EVID-053 H-3): re-check
-        // `_destroyed` after the use-case await. If the broker started
-        // tearing down mid-await we abort without emitting further SSE
-        // frames / channel events — BullMQ will retry the job on the next
-        // process.
+        // Re-check `_destroyed` after the use-case await. If shutdown began
+        // while persistence was running, throw before channel publication so
+        // BullMQ does not acknowledge the job; the catch below emits `error`.
         if (isDestroyed()) {
           this.logger?.warn?.(
             `[ingest queue] worker aborting post-useCase await (job=${job.id}, ` +
-              `docId=${docId}) — service destroyed`,
+              `docId=${docId}) — service destroyed before channel publication`,
           );
-          return { docId, chunkCount };
+          throw new Error('Ingest service stopped before channel publication');
         }
 
-        // Wave 12.E-fix-2 Phase 2 (PRD-039 FR-005 / EVID-053 H-2): emit
-        // `persisted` after the use case completes. Carries the final
-        // chunk count in `detail` to match the inline-path payload shape
-        // (`actions/ingest-document.action.ts:163-167`).
-        emitSse({
-          kind: 'persisted',
-          docId,
-          ts: Date.now(),
-          detail: `chunkCount=${chunkCount}`,
-        });
+        // The use case reports the actual pipeline stages through this
+        // per-run observer. The worker owns channel publication and the
+        // terminal `done` frame.
 
         // Publish a durable cross-service event via @moleculer/channels.
         // Subscribers (`channel-document-events` service) get at-least-once

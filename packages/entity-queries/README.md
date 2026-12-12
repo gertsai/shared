@@ -4,10 +4,10 @@
 
 ### Validated entity read-path over `IStorageProvider<Meta>`
 
-`loadOne` / `loadPage` / `loadUids` / `loadCount` — one choke point that
-applies **guard → safe-query policy → soft-delete lifecycle → provider
-→ strip**, so REST, WS, and queue consumers cannot drift apart in what
-they authorize or expose.
+`loadOne` / `loadPage` / `loadUids` / `loadCount` centralize authorization,
+scope and lifecycle checks before returning projected rows. Page and count
+queries enforce policy in the provider query; single-record reads check
+scope after fetching the document.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](#license)
 
@@ -56,29 +56,48 @@ const page = await loadPage({
 });
 ```
 
-Pipeline order (each stage runs for every call):
+Single-record and collection reads share the guard and lifecycle rules,
+but query constraints are supported by `loadPage`, `loadUids`, and
+`loadCount`. `loadUids` applies the same constraints, policy, guard,
+lifecycle, strip, and limit cap as `loadPage`. Readers may implement the
+optional `UidReader.getUids(path, query, idField)` capability to return only
+the requested string IDs without constructing full row documents; projection
+errors reject and are never retried through `getDocs`. Readers without that
+capability retain the existing fetch-and-strip path. If `strip` includes the
+ID field, `loadUids` returns an empty list without exposing that field.
+`loadOne` accepts omitted or
+empty `constraints`; any supplied non-array or non-empty value rejects
+after the guard and before storage is touched.
+For single-record reads, every own string-named property of
+`policy.pinnedFields` (including non-enumerable properties; inherited
+properties are ignored) is checked after `getDoc` against an own, literal
+top-level row field using strict equality, before strip fields are removed.
+Symbol-named pins are not considered. Missing row fields and undefined
+expected pins fail; `null` compares normally and objects compare by
+identity. Dotted names are literal keys, not nested paths. This post-fetch
+enforcement ensures an out-of-scope row is never returned, but the provider
+may already have read it.
+
+For every call, the remaining pipeline is:
 
 1. **guard** — authz hook, throws to deny; sees path + caller's
    constraints (+ `id` for `loadOne`), runs before storage is touched.
-2. **sanitizeConstraints** — `validateQuery` shape check, then
-   `allowedOps` / `allowedFields` whitelists (throws `TypeError` naming
-   the rejected constraint index). `limit` is clamped to `maxLimit`
-   (default 1000) or injected when absent.
-3. **pinnedFields** — appended as `where field == value` AFTER
-   validation; the client cannot remove them, and a conflicting pin
-   yields zero rows rather than widened access.
-4. **lifecycle** — `entity_status != 'deleted'` prepended unless
+2. **sanitizeConstraints** — for `loadPage`/`loadUids`/`loadCount`, validates query
+   shape and applies `allowedOps` / `allowedFields` whitelists. `limit`
+   is clamped to `maxLimit` (default 1000) or injected when absent.
+3. **pinnedFields** — for pages/counts, appended as `where field == value`
+   after validation; conflicting pins yield no matching rows.
+4. **lifecycle** — `entity_status != 'deleted'` by default, unless
    `lifecycle: false` (restore flows, admin views).
 5. **stripFields** — rows are copied, never mutated (providers may
    return references into an internal cache).
 
-## Exports
 
 | Export                   | Purpose                                             |
 | ------------------------ | --------------------------------------------------- |
-| `loadOne`                | `getDoc` + lifecycle + strip (+ guard `id`)         |
+| `loadOne`                | `getDoc` + lifecycle + scope pins + strip (+ guard `id`) |
 | `loadPage`               | `getDocs` with the full pipeline                    |
-| `loadUids`               | `loadPage` projected to string ids                  |
+| `loadUids`               | ID projection when supported; otherwise fetches rows |
 | `loadCount`              | `count` with the same query (`RowCounter` readers)  |
 | `getLive` / `listLive`   | Lifecycle-filtered low-level reads                  |
 | `liveConstraint`         | The tombstone predicate as a query-dsl `where`      |
@@ -90,13 +109,16 @@ Pipeline order (each stage runs for every call):
 | `DEFAULT_SERVER_FIELDS`  | `['update_action']`                                 |
 | `stripFields`/`stripRows`| Projection helpers (copy, never mutate)             |
 | `RowReader`/`RowCounter` | Minimal structural provider contracts               |
+| `UidReader`              | Optional structural ID-only query projection         |
 | `ReadGuard`              | `(ctx) => void \| Promise<void>` authz hook         |
 
 ## Design notes
 
 - `RowReader` is deliberately structural (`getDoc`/`getDocs`) — any
-  `IStorageProvider<Meta>` satisfies it by method bivariance, keeping
-  the loaders Meta-agnostic with no adapter casts.
+  `IStorageProvider<Meta>` satisfies it by method bivariance, keeping the
+  loaders Meta-agnostic with no adapter casts. `UidReader` is an optional
+  structural capability; its presence does not change guards or sanitized
+  query construction, and its absence preserves the row-based implementation.
 - The policy layer is a *trust* boundary, orthogonal to
   `QueryCapabilities` (a *backend* boundary): pass both — capabilities
   to `validateQuery` where backend parity matters, `SafeQueryPolicy`

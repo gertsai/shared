@@ -12,11 +12,10 @@
 import type {
   DebugMessage,
   Message,
-  PubSub,
   Subscription,
   SubscriptionOptions,
 } from '@google-cloud/pubsub';
-import type { StatusError } from '@google-cloud/pubsub/build/src/message-stream';
+import type { StatusError } from '@google-cloud/pubsub/build/src/message-stream.js';
 import type { Job } from 'bullmq';
 import type Moleculer from 'moleculer';
 
@@ -150,6 +149,8 @@ export type ApiControllerSubscriptions = Record<string, ApiControllerSubscribedT
 export type SubscriptionSchemaFragment = {
   /** Subscription name (passed back to `getSubscription` at boot time). */
   subscriptionName?: string;
+  /** Client-side subscriber options passed through to the SDK handle. */
+  subscriptionOptions?: SubscriptionOptions;
   /** Optional event-handler map mirroring Pub/Sub's `Subscription.on(...)`. */
   on?: SubscriptionProcessingEvents;
   /**

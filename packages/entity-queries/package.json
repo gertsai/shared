@@ -43,9 +43,10 @@
     "@gertsai/storage-core": "workspace:^"
   },
   "devDependencies": {
+    "@gertsai/entity-storage": "workspace:*",
     "@gertsai/query-dsl": "workspace:*",
     "@gertsai/storage-core": "workspace:*",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "entity",

@@ -10,6 +10,14 @@ Tier-1 package — no Moleculer, no `@gertsai/api-core` runtime dependency.
 - **`GertsListResponse<T>`** — paginated list envelope (cursor + offset pagination).
 - **`wrapSuccessResponse`** — transforms Orchestra API success responses into the envelope.
 - **`wrapErrorResponse`** — transforms Orchestra error responses into canonical RFC 9457 `ProblemDetails` from `@gertsai/errors/http` (per ADR-006 §A1.5). Taxonomy support types (`GertsErrorType` / `GertsErrorCode` / `GertsProcessingStage`) describe the `ProblemDetails.details` payload, not a wire envelope.
+
+`wrapErrorResponse` copies a valid integer error `info.http_code` (400–599) into
+`ProblemDetails.status`; missing, non-error or invalid values use 500. Known response
+codes retain their existing precise taxonomy, while unrecognized codes use
+status categories (including generic client failures as `bad_request_error`
+with `OPERATION_FAILED`). An explicit boolean `info.retryable` is preserved;
+otherwise retryability comes from the mapped error code.
+
 - **Type guards** — `isGertsResponse`, `isListResponse`, `isAnySuccessResponse`, plus Orchestra-info / tenant-id helpers (incl. SEC-002 `validateTenantIdFormat`).
 
 > **Wave 14.6 (PRD-054 / EVID-057 §Error Envelope — FINAL):** the legacy

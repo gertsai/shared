@@ -29,6 +29,8 @@
  * tenant ids, user ids, or PII per PRD-019 §Compliance.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extractClientIp } from '@gertsai/api-core/contracts';
+import { createCleanupScope } from '@gertsai/di';
 
 import { verifyToken } from '../services/auth/src/jwt';
 import { subscribe, type SseEvent } from '../services/ingest/src/sse-emitter';
@@ -100,23 +102,14 @@ const ipAttempts = new Map<string, IpAttempts>();
 const tenantOpen = new Map<string, number>();
 
 /**
- * Pull a connecting client IP off the request — prefers the leftmost
- * `X-Forwarded-For` value (set by the reverse proxy that strips inbound
- * `X-Tenant-ID`, see wave5-middlewares.ts), then falls back to the raw
- * socket address. Returns 'unknown' if nothing usable is present.
+ * Use the direct socket peer for the pre-auth burst key. Forwarding headers
+ * are client-controlled here and must not let a caller rotate its bucket.
  */
 function clientIp(req: IncomingMessage): string {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.length > 0) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  } else if (Array.isArray(xff) && xff.length > 0) {
-    const first = xff[0]?.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const remote = req.socket?.remoteAddress;
-  if (typeof remote === 'string' && remote.length > 0) return remote;
-  return 'unknown';
+  return extractClientIp(req, {
+    trustRealIp: false,
+    trustForwardedFor: false,
+  });
 }
 
 /**
@@ -336,92 +329,97 @@ export function sseIngestAliasHandler(
     res.end(JSON.stringify({ error: 'tenant_stream_cap_exceeded' }));
     return;
   }
-  let tenantSlotReleased = false;
-  const releaseTenantSlotOnce = (): void => {
-    if (tenantSlotReleased) return;
-    tenantSlotReleased = true;
+  const scope = createCleanupScope();
+  // The slot belongs to this response from the instant it is acquired.
+  scope.add((): void => {
     releaseTenantSlot(tenantId);
-  };
+  });
+  // Only end a response whose SSE headers were committed. On uncommitted
+  // setup failure, leave it for the gateway's error handler.
+  scope.add((): void => {
+    if (res.headersSent && !res.writableEnded) res.end();
+  });
 
-  // ---------------------------------------------------------------------
-  // 2. Switch the connection into SSE streaming mode. `flushHeaders` is
-  //    required so the browser hands the response to the EventSource
-  //    polyfill BEFORE the first event arrives.
-  // ---------------------------------------------------------------------
-  res.statusCode = 200;
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  // Disables Nginx response buffering — harmless when no proxy is in front.
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-
-  // ---------------------------------------------------------------------
-  // 3. Subscribe to in-process events for this `docId`. The `closed` guard
-  //    prevents double-cleanup races between idle timeout, client
-  //    disconnect, and terminal `done`/`error` frames.
-  // ---------------------------------------------------------------------
-  let closed = false;
-  let idleTimer: NodeJS.Timeout | null = null;
+  let idleTimer: NodeJS.Timeout | undefined;
+  scope.add(() => clearTimeout(idleTimer));
 
   const cleanup = (): void => {
-    if (closed) return;
-    closed = true;
-    if (idleTimer) {
-      clearTimeout(idleTimer);
-      idleTimer = null;
+    try {
+      scope.close();
+    } catch {
+      console.warn('SSE stream cleanup failed');
     }
-    unsubscribe();
-    // Wave 12.E-fix-2 Phase 2 (EVID-053 H-15): give back the tenant
-    // open-stream slot so disconnect/done/error properly frees capacity
-    // for the next subscriber.
-    releaseTenantSlotOnce();
-    if (!res.writableEnded) {
-      res.end();
+  };
+
+  const sendEvent = (event: SseEvent): boolean => {
+    if (scope.closed || res.writableEnded) return false;
+    try {
+      res.write(`data: ${JSON.stringify(event)}${SSE_FRAME_END}`);
+      return true;
+    } catch {
+      cleanup();
+      return false;
     }
   };
 
   const resetIdleTimer = (): void => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      // Synthetic timeout event — keep the wire format identical to a real
-      // SseEvent so the UI doesn't need a special code path.
-      if (!closed && !res.writableEnded) {
-        const synthetic: SseEvent = {
-          kind: 'error',
-          docId: docId as string,
-          ts: Date.now(),
-          detail: 'timeout',
-        };
-        res.write(`data: ${JSON.stringify(synthetic)}${SSE_FRAME_END}`);
-      }
+    if (scope.closed) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout((): void => {
+      idleTimer = undefined;
+      sendEvent({
+        kind: 'error',
+        docId: docId as string,
+        ts: Date.now(),
+        detail: 'timeout',
+      });
       cleanup();
     }, IDLE_TIMEOUT_MS);
   };
 
-  // Wave 11.A FR-004: pass tenantId so the emitter enforces the per-tenant
-  // subscriber cap. On cap-exceeded the callback is invoked synchronously
-  // with `{kind: 'error', detail: 'tenant subscriber cap exceeded'}` BEFORE
-  // `subscribe()` returns; the `kind === 'error'` branch below ends the
-  // response. No listener is registered in that case, so other tenants'
-  // streams (and this tenant's other already-open streams) remain healthy.
-  const unsubscribe = subscribe(docId, tenantId, (event) => {
-    if (closed || res.writableEnded) return;
-    res.write(`data: ${JSON.stringify(event)}${SSE_FRAME_END}`);
+  try {
+    // -------------------------------------------------------------------
+    // 2. Switch the connection into SSE streaming mode. `flushHeaders` is
+    //    required so the browser hands the response to the EventSource
+    //    polyfill BEFORE the first event arrives.
+    // -------------------------------------------------------------------
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    // Disables Nginx response buffering — harmless when no proxy is in front.
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    // -------------------------------------------------------------------
+    // 3. Lifecycle hooks — install before committing SSE headers, so a
+    //    setup failure remains available to the gateway error handler.
+    // -------------------------------------------------------------------
+    req.on('close', cleanup);
+    scope.add((): void => {
+      req.off('close', cleanup);
+    });
+    res.on('close', cleanup);
+    scope.add((): void => {
+      res.off('close', cleanup);
+    });
+    if (scope.closed) return;
+    res.flushHeaders?.();
+    if (scope.closed) return;
+
+    // -------------------------------------------------------------------
+    // 4. Subscribe to in-process events for this `docId`.
+    // -------------------------------------------------------------------
+    const unsubscribe = subscribe(docId, tenantId, (event): void => {
+      if (!sendEvent(event)) return;
+      if (event.kind === 'done' || event.kind === 'error') cleanup();
+      else resetIdleTimer();
+    });
+    // Terminal replay can close the scope before subscribe returns.
+    scope.add(unsubscribe);
     resetIdleTimer();
-    if (event.kind === 'done' || event.kind === 'error') {
-      cleanup();
-    }
-  });
-
-  // ---------------------------------------------------------------------
-  // 4. Lifecycle hooks — both `req.close` (TCP disconnect) and `res.close`
-  //    (Node 18+ end-of-write) trigger cleanup. We do NOT call `next()`:
-  //    moleculer-web's outer route handler resolves via `res.once('close')`
-  //    once we call `res.end()` inside `cleanup`.
-  // ---------------------------------------------------------------------
-  req.on('close', cleanup);
-  res.on('close', cleanup);
-
-  resetIdleTimer();
+  } catch (error) {
+    cleanup();
+    if (!res.headersSent) throw error;
+    console.warn('SSE stream setup failed after headers were sent');
+  }
 }

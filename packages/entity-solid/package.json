@@ -50,7 +50,7 @@
   "devDependencies": {
     "@gertsai/entity": "workspace:*",
     "solid-js": "^1.8.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "entity",

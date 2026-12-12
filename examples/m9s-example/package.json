@@ -25,7 +25,8 @@
     "migrate:up": "ts-node scripts/migrate.ts --up",
     "migrate:down": "ts-node scripts/migrate.ts --down",
     "migrate:status": "ts-node scripts/migrate.ts --status",
-    "bench:embedder": "tsx scripts/bench-embedder.ts"
+    "bench:embedder": "tsx scripts/bench-embedder.ts",
+    "demo:contracts": "LOGGER_GOOGLE= HEALTHCHECK_ENABLED= METADATA_SERVER_DETECTION=none tsx scripts/demo-contracts.ts"
   },
   "dependencies": {
     "@gertsai-examples/m9s-example-api-types": "workspace:*",
@@ -34,6 +35,7 @@
     "@gertsai/async-utils": "workspace:*",
     "@gertsai/auth-openfga": "workspace:*",
     "@gertsai/core": "workspace:*",
+    "@gertsai/di": "workspace:*",
     "@gertsai/entity-audit": "workspace:*",
     "@gertsai/entity-storage": "workspace:*",
     "@gertsai/errors": "workspace:*",
@@ -71,11 +73,14 @@
     "typia": "^9.7.0"
   },
   "devDependencies": {
+    "@gertsai/api-pubsub": "workspace:*",
+    "@gertsai/entity-queries": "workspace:*",
+    "@google-cloud/pubsub": "^4.11.0",
     "@openfga/syntax-transformer": "^0.2.0",
+    "@standard-schema/spec": "^1.1.0",
     "@types/bcrypt": "^5.0.2",
     "@types/busboy": "^1.5.4",
     "@types/jsonwebtoken": "^9.0.6",
-    "@standard-schema/spec": "^1.1.0",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
     "bullmq": "^5.34.8",
@@ -86,6 +91,6 @@
     "typescript": "^5.9.0",
     "typescript-transform-paths": "^3.5.4",
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   }
 }

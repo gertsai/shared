@@ -17,13 +17,20 @@ interface, not on a specific ORM.
 | --------------- | -------------------------------------------------------------------------------- |
 | Node            | ≥22 LTS                                                                          |
 | Peer (root)     | (none — pure types/runtime)                                                      |
-| Peer (`/storage`) | `@gertsai/storage-core` ≥0.1.0, `@gertsai/query-dsl` ≥0.1.0 (peer-optional)    |
+| Peer (`/storage`) | `@gertsai/storage-core`, `@gertsai/query-dsl`, `@gertsai/entity-audit` (peer-optional; see package ranges) |
 
 ## Install
 
-```bash
-pnpm add @gertsai/pg-client
-```
+The package manifest marks this package non-private and configures GitHub
+Packages as its publish registry. This metadata does not establish whether a
+release has been published. Within this monorepo, use the workspace protocol;
+external consumers need GitHub Packages registry configuration and
+authentication.
+
+## Build
+
+Build with tsup; the package manifest declares `build`, `typecheck` and `lint`
+scripts and no `postinstall` script.
 
 ## Surface
 
@@ -95,18 +102,20 @@ copy on each access) and a `reset()` method to clear it.
 subpath: the root `@gertsai/pg-client` surface (`PgClient`,
 `mockPgClient`) is unchanged. Per ADR-005 (Decision A, I-3) + ADR-011
 (I-1, I-2), adopting `/storage` is opt-in and never forces consumers
-of the root surface to take on storage-core / query-dsl dependencies.
+of the root surface to take on storage, query or audit dependencies.
 
 ### Install
 
-```bash
-pnpm add @gertsai/pg-client @gertsai/storage-core @gertsai/query-dsl
-```
+After configuring the package registry for external consumption, install
+`@gertsai/pg-client`, `@gertsai/storage-core`, `@gertsai/query-dsl` and
+`@gertsai/entity-audit` together. The latter three packages are needed for
+TypeScript to resolve the `/storage` declarations as well as at runtime.
 
-`@gertsai/storage-core` and `@gertsai/query-dsl` are declared as
-**peer-optional** — required only if you import from
-`@gertsai/pg-client/storage`. If you only use `$queryRaw` / `$executeRaw`
-/ `$disconnect`, you can omit them.
+`@gertsai/storage-core`, `@gertsai/query-dsl` and `@gertsai/entity-audit` are
+peer-optional dependencies scoped specifically to the `/storage` feature.
+Install all three when importing from `@gertsai/pg-client/storage`; TypeScript
+consumers also need them available to resolve that subpath's declarations.
+They are not required when using only the root `PgClient` / `mockPgClient` API.
 
 ### Schema requirement
 
@@ -234,8 +243,8 @@ constructor time; invalid paths without overrides throw on first use.
 - **You only use `$queryRaw` / `$executeRaw` / `$disconnect`.** Nothing
   changes — root surface is unchanged. Skip `/storage`.
 - **You want the `IStorageProvider` adapter.** Add
-  `@gertsai/storage-core` and `@gertsai/query-dsl` to your
-  `dependencies` and import from `@gertsai/pg-client/storage`. Your
+  `@gertsai/storage-core`, `@gertsai/query-dsl` and `@gertsai/entity-audit` to
+  your `dependencies` and import from `@gertsai/pg-client/storage`. Your
   existing root-surface usage continues to work alongside the adapter.
 
 ### Migration from Orchestra Postgres patterns

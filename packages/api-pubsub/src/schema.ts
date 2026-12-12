@@ -73,6 +73,9 @@ export function createSubscriberSchemaFragment(
     ...(subscription.options.name && {
       subscriptionName: subscription.options.name,
     }),
+    ...(subscription.options.options && {
+      subscriptionOptions: subscription.options.options,
+    }),
     ...(subscription.options.on && { on: subscription.options.on }),
     handler: async function (
       this: Moleculer.Service,

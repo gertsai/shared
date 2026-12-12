@@ -1,4 +1,5 @@
 import type { Readable } from 'stream';
+import type { OpenApiV3_1 } from '@samchon/openapi';
 
 import type { PubSub } from '@google-cloud/pubsub';
 import type { OrchestraSession, UserType } from '@gertsai/core';
@@ -376,6 +377,24 @@ export type RestConfig<Method extends RestMethod, Path extends string> =
   | `${Method} /${Path}`
   | RestSchema<Method, Path>;
 
+/**
+ * OpenAPI metadata for an explicitly documented REST action.
+ * Disabled entries and actions without this metadata are not projected.
+ */
+export type OpenApiActionOptions =
+  | { enabled: false }
+  | ({
+      enabled: true;
+      /** Public OpenAPI route, independent of gateway or service mount prefixes. */
+      path: string;
+      summary: string;
+      description?: string;
+      responses: NonNullable<OpenApiV3_1.IOperation['responses']>;
+    } & Omit<
+      OpenApiV3_1.IOperation,
+      'operationId' | 'summary' | 'description' | 'responses'
+    >);
+
 export type ServiceNameToPath<T extends string> = T extends `${infer S}.${infer P}`
   ? `${S}/${ServiceNameToPath<P>}`
   : T;
@@ -571,6 +590,8 @@ export type ActionOptions<
    */
   resourceSensitivity?: number;
   rest?: Rest | undefined;
+  /** Explicit OpenAPI documentation; undocumented actions are never projected. */
+  openapi?: OpenApiActionOptions;
   params: ParamsValidator;
   response: ResponseValidator;
   responseCode?: ResponseCode;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { stopPubsubSubscriptions } from './lifecycle';
+import { bootPubsubSubscriptions, stopPubsubSubscriptions } from './lifecycle';
 import type { PubsubAwareService } from './lifecycle';
 
 describe('stopPubsubSubscriptions', () => {
@@ -30,5 +30,97 @@ describe('stopPubsubSubscriptions', () => {
     } as unknown as PubsubAwareService;
 
     await expect(stopPubsubSubscriptions(svc)).resolves.toBeUndefined();
+  });
+});
+
+describe('bootPubsubSubscriptions', () => {
+  it('resolves only after it attaches the message listener', async () => {
+    const subscription = { on: vi.fn() };
+    const service = {
+      schema: {
+        subscriptions: {
+          orders: {
+            handler: vi.fn(),
+          },
+        },
+      },
+      $subscriptions: {},
+      getSubscription: vi.fn().mockResolvedValue(subscription),
+    } as unknown as PubsubAwareService;
+
+    await bootPubsubSubscriptions(service);
+
+    expect(subscription.on).toHaveBeenCalledWith('message', expect.any(Function));
+  });
+
+  it('rejects when resolving a subscription fails', async () => {
+    const setupError = new Error('subscription setup failed');
+    const service = {
+      schema: {
+        subscriptions: {
+          orders: {
+            handler: vi.fn(),
+          },
+        },
+      },
+      $subscriptions: {},
+      getSubscription: vi.fn().mockRejectedValue(setupError),
+    } as unknown as PubsubAwareService;
+
+    await expect(bootPubsubSubscriptions(service)).rejects.toBe(setupError);
+  });
+  it('resolves all subscriptions before attaching any listener', async () => {
+    const firstSubscription = {
+      on: vi.fn(),
+      removeListener: vi.fn(),
+    };
+    const setupError = new Error('second subscription setup failed');
+    const service = {
+      schema: {
+        subscriptions: {
+          first: { handler: vi.fn() },
+          second: { handler: vi.fn() },
+        },
+      },
+      $subscriptions: {},
+      getSubscription: vi
+        .fn()
+        .mockResolvedValueOnce(firstSubscription)
+        .mockRejectedValueOnce(setupError),
+    } as unknown as PubsubAwareService;
+
+    await expect(bootPubsubSubscriptions(service)).rejects.toBe(setupError);
+
+    expect(firstSubscription.on).not.toHaveBeenCalled();
+    expect(firstSubscription.removeListener).not.toHaveBeenCalled();
+  });
+
+  it('rolls back earlier listeners on the same subscription if a later listener fails', async () => {
+    const listenerError = new Error('listener attachment failed');
+    const subscription = {
+      on: vi.fn((event: string) => {
+        if (event === 'error') throw listenerError;
+      }),
+      removeListener: vi.fn(),
+    };
+    const service = {
+      schema: {
+        subscriptions: {
+          orders: {
+            handler: vi.fn(),
+            on: { error: vi.fn() },
+          },
+        },
+      },
+      $subscriptions: {},
+      getSubscription: vi.fn().mockResolvedValue(subscription),
+    } as unknown as PubsubAwareService;
+
+    await expect(bootPubsubSubscriptions(service)).rejects.toBe(listenerError);
+
+    expect(subscription.removeListener).toHaveBeenCalledWith(
+      'message',
+      subscription.on.mock.calls[0]?.[1],
+    );
   });
 });

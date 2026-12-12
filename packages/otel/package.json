@@ -56,11 +56,11 @@
     "lint": "eslint . --max-warnings 0"
   },
   "peerDependencies": {
-    "@opentelemetry/sdk-node": "^0.50.0",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.50.0",
-    "@opentelemetry/sdk-metrics": "^1.20.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.50.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.50.0",
     "@opentelemetry/resources": "^1.20.0",
+    "@opentelemetry/sdk-metrics": "^1.20.0",
+    "@opentelemetry/sdk-node": "^0.50.0",
     "@opentelemetry/semantic-conventions": "^1.20.0",
     "moleculer": "^0.14.0"
   },
@@ -89,7 +89,7 @@
   },
   "devDependencies": {
     "moleculer": "^0.14.35",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "otel",

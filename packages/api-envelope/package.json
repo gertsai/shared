@@ -42,7 +42,7 @@
   "devDependencies": {
     "@ryoppippi/unplugin-typia": "^2.6.5",
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "access": "public",

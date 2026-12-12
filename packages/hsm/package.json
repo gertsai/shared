@@ -52,11 +52,10 @@
     "lint": "eslint . --max-warnings 0",
     "bench": "vitest bench"
   },
-  "dependencies": {},
   "devDependencies": {
     "@ryoppippi/unplugin-typia": "^2.6.5",
     "ts-patch": "^3.3.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "@gertsai/core": "workspace:*"

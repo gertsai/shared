@@ -32,6 +32,9 @@ export interface CreateMoleculerConfigWorkflowsOpts {
 export interface CreateMoleculerConfigOpts {
   workflows?: CreateMoleculerConfigWorkflowsOpts;
 }
+const isNatsTransporterType = (type: unknown): boolean =>
+  typeof type === 'string' && type.toLowerCase() === 'nats';
+
 
 let _loggingBunyan: LoggingBunyan | undefined;
 const getLoggingBunyan = (): LoggingBunyan => {
@@ -43,7 +46,7 @@ const getLoggingBunyan = (): LoggingBunyan => {
 
 export const createGcpLoggerStream = (
   severity: Parameters<LoggingBunyan['stream']>[0] = config.LOGGER_GOOGLE__SEVERITY,
-) => getLoggingBunyan().stream(severity);
+): ReturnType<LoggingBunyan['stream']> => getLoggingBunyan().stream(severity);
 
 export const createMoleculerConfig = (
   optionsOverride: BrokerOptions = {},
@@ -72,7 +75,7 @@ export const createMoleculerConfig = (
     middlewares.push(wfModule.Middleware(opts.workflows) as never);
   }
 
-  return merge(
+  const mergedOptions = merge(
     {
       nodeID:
         config.MOLECULER_NODE_ID ??
@@ -167,7 +170,7 @@ export const createMoleculerConfig = (
                         host: config.TRANSPORT_REDIS_HOST,
                         port: config.TRANSPORT_REDIS_PORT,
                       }
-                  : config.TRANSPORT_TYPE === 'Nats'
+                  : isNatsTransporterType(config.TRANSPORT_TYPE)
                     ? {
                         url: config.TRANSPORT_NATS_URL,
                         user: config.TRANSPORT_NATS_USERNAME,
@@ -179,4 +182,137 @@ export const createMoleculerConfig = (
     } as BrokerOptions,
     optionsOverride,
   );
+
+  if (
+    optionsOverride.transporter !== undefined &&
+    !isPlainObject(optionsOverride.transporter)
+  ) {
+    mergedOptions.transporter = optionsOverride.transporter;
+  }
+
+  const transporter = mergedOptions.transporter;
+  if (isPlainObject(transporter) && isNatsTransporterType(transporter.type)) {
+    const natsOverride = optionsOverride.transporter;
+    if (
+      !isNatsTransporterType(config.TRANSPORT_TYPE) &&
+      isPlainObject(natsOverride) &&
+      isNatsTransporterType(natsOverride.type) &&
+      (natsOverride.options === undefined || isPlainObject(natsOverride.options))
+    ) {
+      transporter.options = merge(
+        {
+          url: config.TRANSPORT_NATS_URL,
+          user: config.TRANSPORT_NATS_USERNAME,
+          pass: config.TRANSPORT_NATS_PASSWORD,
+        },
+        natsOverride.options,
+      );
+    } else if (transporter.options === undefined) {
+      transporter.options = {
+        url: config.TRANSPORT_NATS_URL,
+        user: config.TRANSPORT_NATS_USERNAME,
+        pass: config.TRANSPORT_NATS_PASSWORD,
+      };
+    }
+
+    if (isPlainObject(transporter.options)) {
+      const transporterOptions = transporter.options;
+      const user =
+        typeof transporterOptions.user === 'string' && transporterOptions.user.length > 0
+          ? transporterOptions.user
+          : undefined;
+      const password =
+        typeof transporterOptions.pass === 'string' && transporterOptions.pass.length > 0
+          ? transporterOptions.pass
+          : undefined;
+
+      if (transporterOptions.servers !== undefined) {
+        if (password && !user) {
+          throw new Error('NATS password requires a username');
+        }
+        delete transporterOptions.url;
+      } else if (
+        typeof transporterOptions.url === 'string' &&
+        (user || password)
+      ) {
+        const parsed = parseNatsServers(transporterOptions.url);
+        if (parsed.passwordWithoutUsername) {
+          throw new Error('NATS password requires a username');
+        }
+
+        if (user || password) {
+          if (!parsed.credentialsMatch && (!user || !password)) {
+            throw new Error('Conflicting NATS URL credentials');
+          }
+          const effectiveUser = user || parsed.username;
+          const effectivePassword = password || parsed.password;
+          if (effectivePassword && !effectiveUser) {
+            throw new Error('NATS password requires a username');
+          }
+
+          if (effectiveUser) transporterOptions.user = effectiveUser;
+          if (effectivePassword) transporterOptions.pass = effectivePassword;
+          transporterOptions.servers = parsed.servers;
+          delete transporterOptions.url;
+        }
+      } else if (password && !user) {
+        throw new Error('NATS password requires a username');
+      }
+    }
+  }
+
+  return mergedOptions;
+};
+
+const parseNatsServers = (
+  url: string,
+): {
+  servers: string[];
+  username: string;
+  password: string;
+  credentialsMatch: boolean;
+  passwordWithoutUsername: boolean;
+} => {
+  let firstCredentials: { username: string; password: string } | undefined;
+  let credentialsMatch = true;
+  let passwordWithoutUsername = false;
+
+  const servers = url.split(',').map((server) => {
+    try {
+      const parsed = new URL(server);
+      const credentials = {
+        username: decodeURIComponent(parsed.username),
+        password: decodeURIComponent(parsed.password),
+      };
+
+      if (credentials.password && !credentials.username) {
+        passwordWithoutUsername = true;
+      }
+      if (!firstCredentials) firstCredentials = credentials;
+      else if (
+        firstCredentials.username !== credentials.username ||
+        firstCredentials.password !== credentials.password
+      ) {
+        credentialsMatch = false;
+      }
+
+      return parsed.host;
+    } catch {
+      throw new Error('Invalid NATS server URL');
+    }
+  });
+
+  return {
+    servers,
+    username: firstCredentials?.username ?? '',
+    password: firstCredentials?.password ?? '',
+    credentialsMatch,
+    passwordWithoutUsername,
+  };
+};
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 };

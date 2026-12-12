@@ -4,21 +4,15 @@
  * `loadOne` / `loadPage` / `loadUids` / `loadCount` — the validated
  * read choke point, Orchestra `entityQueries` parity.
  *
- * One pipeline for every read that crosses a trust boundary:
- *
- *   guard (authz hook, throws to deny)
- *     → sanitizeConstraints (validateQuery + op/field whitelist)
- *     → lifecycle predicate (soft-delete tombstones out, unless `false`)
- *     → pinned fields (server-owned scope, appended last)
- *     → provider.getDoc / getDocs / count
- *     → stripFields (internal columns never leave)
- *
+ * Guard always runs before storage. Page/count policy and lifecycle filters
+ * are part of the provider query; loadOne checks lifecycle and scope pins
+ * after getDoc. Projection runs only after the row passes those checks.
  * Transports (REST actions, WS handlers, queue consumers) all call the
  * same functions, so they cannot drift apart in what they authorize —
  * the divergence Orchestra's `loadEntitiesPage` exists to prevent.
  */
 import { liveConstraint, DEFAULT_LIFECYCLE } from './reader';
-import type { LifecycleSpec, RowCounter, RowReader } from './reader';
+import type { LifecycleSpec, RowCounter, RowReader, UidReader } from './reader';
 import { sanitizeConstraints } from './safe-query';
 import type { SafeQueryPolicy } from './safe-query';
 import { stripFields, stripRows } from './strip';
@@ -42,11 +36,11 @@ export type ReadGuard = (ctx: {
 interface LoadBase {
   readonly reader: RowReader;
   readonly path: string;
-  /** Client-supplied constraints (validated via {@link sanitizeConstraints}). */
+  /** Client query constraints; loadOne permits only omitted or empty input. */
   readonly constraints?: ReadonlyArray<unknown>;
   /** Server-side policy — op/field whitelist, pins, limit cap. */
   readonly policy?: SafeQueryPolicy;
-  /** Internal fields to remove before returning. */
+  /** Internal fields to remove after scope and lifecycle enforcement. */
   readonly strip?: ReadonlyArray<string>;
   /** Soft-delete lifecycle; `false` reads tombstones deliberately. */
   readonly lifecycle?: LifecycleSpec | false;
@@ -77,31 +71,57 @@ async function runGuard(base: LoadBase, id?: string): Promise<void> {
   });
 }
 
+function matchesPinnedFields(
+  row: Row,
+  pinnedFields: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+  if (pinnedFields === undefined) return true;
+  for (const field of Object.getOwnPropertyNames(pinnedFields)) {
+    const expected = pinnedFields[field];
+    if (
+      expected === undefined ||
+      !Object.prototype.hasOwnProperty.call(row, field) ||
+      row[field] !== expected
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Load one row by id. Guard runs first; lifecycle filters the result;
- * strip applies last. Missing + tombstoned both return `undefined`.
+ * Load one row by id. Guard runs first; unsupported supplied constraints
+ * reject before storage. Lifecycle and own top-level scope pins filter the
+ * fetched row; strip applies last. Missing + tombstoned both return `undefined`.
  */
 export async function loadOne<T extends Row = Row>(
   base: LoadBase & { readonly id: string },
 ): Promise<T | undefined> {
   await runGuard(base, base.id);
+  const constraints = base.constraints as unknown;
+  if (
+    constraints !== undefined &&
+    (!Array.isArray(constraints) || constraints.length > 0)
+  ) {
+    throw new TypeError('loadOne does not support query constraints');
+  }
   const row = await base.reader.getDoc(base.path, base.id);
   const lifecycle = resolveLifecycle(base.lifecycle);
+  if (typeof row !== 'object' || row === null) return undefined;
+  const record = row as T;
   if (
-    typeof row !== 'object' ||
-    row === null ||
-    (lifecycle !== false &&
-      (row as Row)[lifecycle.field] === lifecycle.tombstone)
+    (lifecycle !== false && record[lifecycle.field] === lifecycle.tombstone) ||
+    !matchesPinnedFields(record, base.policy?.pinnedFields)
   ) {
     return undefined;
   }
-  return stripFields(row as T, base.strip ?? []) as T | undefined;
+  return stripFields(record, base.strip ?? []) as T | undefined;
 }
 
 /**
  * Load a page of rows — the `loadEntitiesPage` equivalent. Lifecycle +
- * sanitized constraints + pins all reach the provider as ONE query, so
- * the scope pin is server-enforced, not post-filtered.
+ * sanitized constraints + pins reach the provider as ONE query; scope pins
+ * are enforced by the provider query for this path.
  */
 export async function loadPage<T extends Row = Row>(
   base: LoadBase,
@@ -115,16 +135,41 @@ export async function loadPage<T extends Row = Row>(
   return stripRows(rows ?? [], base.strip ?? []);
 }
 
-/** Ids only — `loadPage` projected to the `id` field (or `idField`). */
+/**
+ * Load only IDs when the reader supports projection; ordinary readers keep
+ * the existing row-fetch + strip behavior. Guard and query policy run once.
+ */
 export async function loadUids(
-  base: LoadBase & { readonly idField?: string },
+  base: LoadBase & {
+    readonly reader: RowReader & Partial<UidReader>;
+    readonly idField?: string;
+  },
 ): Promise<string[]> {
-  const rows = await loadPage(base);
+  await runGuard(base);
+  const query = buildQuery(base);
   const field = base.idField ?? 'id';
+
+  // A stripped ID is never observable through the row-based implementation.
+  if (base.strip?.includes(field)) return [];
+
+  if (typeof base.reader.getUids === 'function') {
+    const projected = await base.reader.getUids(base.path, query, field);
+    const out: string[] = [];
+    for (const value of projected) {
+      if (typeof value === 'string') out.push(value);
+    }
+    return out;
+  }
+
+  const rows = (await base.reader.getDocs(base.path, query)) as
+    | Row[]
+    | null
+    | undefined;
   const out: string[] = [];
-  for (const r of rows) {
-    const v = r[field];
-    if (typeof v === 'string') out.push(v);
+  for (const row of rows ?? []) {
+    if (row === null || row === undefined) continue;
+    const value = row[field];
+    if (typeof value === 'string') out.push(value);
   }
   return out;
 }

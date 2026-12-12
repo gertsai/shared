@@ -58,7 +58,7 @@
     "@types/lodash.forin": "^4.4.9",
     "bullmq": "^5.34.8",
     "moleculer": "^0.14.35",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "access": "public",

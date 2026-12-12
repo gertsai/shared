@@ -62,6 +62,7 @@ export interface OrchestraInfo {
   message?: string;
   code?: string;
   http_code?: number;
+  retryable?: boolean;
   data?: unknown;
   errors?: unknown[];
   raw?: boolean;
@@ -100,6 +101,9 @@ export function isOrchestraInfo(value: unknown): value is OrchestraInfo {
     return false;
   }
   if ('http_code' in obj && typeof obj.http_code !== 'number' && obj.http_code !== undefined) {
+    return false;
+  }
+  if ('retryable' in obj && typeof obj.retryable !== 'boolean' && obj.retryable !== undefined) {
     return false;
   }
   if ('raw' in obj && typeof obj.raw !== 'boolean' && obj.raw !== undefined) {

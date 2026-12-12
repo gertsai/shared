@@ -114,7 +114,7 @@ alice.$destroy(); // cascades — ProfileService.$destroy() runs
 |:---|:---|
 | **Branded identifiers** | `createIdentifier<T>(name)` returns `ServiceIdentifier<T>` — the type travels through registration and resolution. |
 | **Container hierarchy** | Per-consumer-class registries plus a `__global__` registry for singletons. Lookups are scoped, not flat. |
-| **Lifecycle binding** | A consumer emitting `'destroy'` triggers `ServiceDirectory.$destroy()` which destroys every cached service. No manual bookkeeping. |
+| **Lifecycle binding** | A consumer emitting `'destroyed'` triggers `ServiceDirectory.$destroy()` which destroys every cached service. No manual bookkeeping. |
 | **Lazy instantiation** | Services are constructed only on first `sd.get(id)`. Subsequent calls return the cached instance. |
 | **Memory-safe** | `WeakMap<ConsumerType, ServiceDirectory>` ensures directories are GC-eligible once consumers are unreferenced. |
 | **Readiness protocol** | `AbstractService` exposes `isReady: Promise<void>` backed by a `DeferredPromise` from `@gertsai/utils`. |
@@ -166,6 +166,15 @@ isDestroyable(value): value is IDestroyable;
 isServiceIdentifier(value): value is ServiceIdentifier<unknown>;
 assertServiceIdentifier(value, label?): asserts value is ServiceIdentifier<unknown>;
 
+// Synchronous cleanup scope
+createCleanupScope(): {
+  readonly closed: boolean;
+  add<T extends () => void>(
+    cleanup: T & (ReturnType<T> extends PromiseLike<unknown> ? never : unknown),
+  ): void;
+  close(): void;
+};
+
 // Safe-destroy helpers (Sprint 3.4 W-4A-4)
 safeDestroy(target: unknown): unknown;                 // returns caught error or undefined
 safeDestroyAll(targets: Iterable<unknown>): SafeDestroyResult;
@@ -176,12 +185,31 @@ type AnyServiceIdentifier = ServiceIdentifier<ServiceType>;
 ```
 
 Exports: `createIdentifier`, `diContainer`, `AbstractService`, `ServiceDirectory`,
-`ServicesRegistry`, `isDestroyable`, `isServiceIdentifier`,
+`ServicesRegistry`, `createCleanupScope`, `isDestroyable`, `isServiceIdentifier`,
 `assertServiceIdentifier`, `safeDestroy`, `safeDestroyAll`, plus types
 `IService`, `IGlobalService`, `ConsumerType`, `ServiceConsumer`,
 `ServiceIdentifier`, `ServiceFactory`, `SafeDestroyResult`,
 `InferServiceFromIdentifier`, `AnyServiceIdentifier`,
 `ServiceTypeMapping`, `GlobalServiceTypeMapping`, `DefaultServiceTypeMapping`.
+
+## Synchronous cleanup scopes
+
+Use `createCleanupScope()` to collect synchronous cleanup callbacks and close
+them together. Async callbacks are rejected by the TypeScript API; return a
+promise explicitly from some other cleanup mechanism instead. Callbacks run in
+last-in, first-out order. Closing is idempotent, and callbacks added after
+closing (including from another cleanup during close) run immediately. If
+callbacks throw, the scope still runs the rest and then throws one
+`AggregateError` containing the failures.
+
+```typescript
+import { createCleanupScope } from '@gertsai/di';
+
+const scope = createCleanupScope();
+scope.add(() => connection.close());
+scope.add(() => unsubscribe());
+scope.close(); // unsubscribe, then connection.close
+```
 
 ## Best practices
 
