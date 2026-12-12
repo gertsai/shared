@@ -1,5 +1,13 @@
 # @gerts/api-rlr
 
+## 0.3.19
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+- Updated dependencies [e1c2191]
+  - @gertsai/api-core@0.10.0
+
 ## 0.3.18
 
 ### Patch Changes

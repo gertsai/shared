@@ -1,5 +1,26 @@
 # @orchdev/api-core
 
+## 0.10.0
+
+### Minor Changes
+
+- e1c2191: - API Core: preserve native NATS credentials and expose explicitly documented REST actions through `createOpenApiPaths`. When supplying a NATS password, also supply a username.
+  - Pub/Sub: apply subscriber options to both new and existing handles. Startup now waits for subscriber registration and rejects on setup failure. Check subscription access and any previously ignored flow-control settings before upgrading.
+- e1c2191: Enforce read scopes, preserve error statuses and harden default gateway rate-limit identities.
+  
+  - **Breaking — entity-queries:** `loadOne` now enforces own, literal pinned fields before projecting a row. Missing fields and undefined expected pins never grant access. Nonempty or malformed query constraints reject after the guard and before storage instead of being silently ignored. Use `loadPage` for constrained queries; omitted or empty `loadOne` constraints remain supported. Object-valued pins use identity equality, not deep equality.
+  - **Pre-1.0 migration — api-core:** the default gateway limiter uses the socket address rather than trusting `X-Real-IP` or `X-Forwarded-For`. Applications behind an ingress may provide a custom key only when the ingress sanitizes those headers and clients cannot bypass it. Public `extractClientIp` defaults are unchanged. Publish the Bunyan and QS declaration dependencies and a portable logger-stream return type.
+  - **api-envelope / errors:** preserve authoritative integer error statuses from 400 through 599, classify supported client and server errors consistently, and honor explicit retryability metadata. Preserve registered string-code conflicts and legacy responses; numeric Moleculer error policy is unchanged.
+  - **api-pubsub:** make the existing `StatusError` type import resolvable in strict NodeNext ESM consumers without weakening the class contract or narrowing the Pub/Sub 4.x peer range.
+
+### Patch Changes
+
+- Updated dependencies [e1c2191]
+- Updated dependencies [e1c2191]
+  - @gertsai/api-pubsub@0.3.0
+  - @gertsai/api-envelope@0.3.1
+  - @gertsai/logger-factory@2.0.1
+
 ## 0.9.1
 
 ### Patch Changes

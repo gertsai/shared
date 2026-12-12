@@ -1,5 +1,12 @@
 # @gertsai/di
 
+## 0.4.0
+
+### Minor Changes
+
+- e1c2191: - Add a synchronous cleanup scope for registering and draining LIFO cleanup callbacks.
+  - Allow entity queries to read UID projections without fetching full rows when the reader supports it.
+
 ## 0.3.1
 
 ### Patch Changes
