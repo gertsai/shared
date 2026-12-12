@@ -65,6 +65,9 @@ importers:
       '@gertsai/api-core':
         specifier: workspace:*
         version: link:../../packages/api-core
+      '@gertsai/api-pubsub':
+        specifier: workspace:*
+        version: link:../../packages/api-pubsub
       '@gertsai/api-rlr':
         specifier: workspace:*
         version: link:../../packages/api-rlr
@@ -83,6 +86,9 @@ importers:
       '@gertsai/entity-audit':
         specifier: workspace:*
         version: link:../../packages/entity-audit
+      '@gertsai/entity-queries':
+        specifier: workspace:*
+        version: link:../../packages/entity-queries
       '@gertsai/entity-storage':
         specifier: workspace:*
         version: link:../../packages/entity-storage
@@ -131,6 +137,9 @@ importers:
       '@gertsai/tenant-resolver':
         specifier: workspace:*
         version: link:../../packages/tenant-resolver
+      '@google-cloud/pubsub':
+        specifier: ^4.11.0
+        version: 4.11.0
       '@moleculer/channels':
         specifier: ^0.1.8
         version: 0.1.8(moleculer@0.14.35(bunyan@1.8.15)(debug@4.4.3)(ioredis@5.10.1)(nats@2.29.3)(pino@9.14.0)(protobufjs@7.5.6)(winston@3.19.0))
@@ -186,15 +195,6 @@ importers:
         specifier: ^9.7.0
         version: 9.7.2(@types/node@22.19.17)(typescript@5.9.3)
     devDependencies:
-      '@gertsai/api-pubsub':
-        specifier: workspace:*
-        version: link:../../packages/api-pubsub
-      '@gertsai/entity-queries':
-        specifier: workspace:*
-        version: link:../../packages/entity-queries
-      '@google-cloud/pubsub':
-        specifier: ^4.11.0
-        version: 4.11.0
       '@openfga/syntax-transformer':
         specifier: ^0.2.0
         version: 0.2.1
@@ -259,6 +259,9 @@ importers:
 
   examples/m9s-example-web:
     dependencies:
+      '@gertsai-examples/m9s-example':
+        specifier: workspace:*
+        version: link:../m9s-example
       '@gertsai-examples/m9s-example-api-types':
         specifier: workspace:*
         version: link:../m9s-example-api-types

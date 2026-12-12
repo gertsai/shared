@@ -1,19 +1,17 @@
-# API Core: подключение и обновление
+# API Core: Integration and Upgrade Guide
 
-Начните с [демо в m9s-example](../../examples/m9s-example/README.md#transferred-contract-demo). После установки зависимостей и сборки пакетов выполните из корня:
+[English](INDEX.md) | [Русский](INDEX.ru.md)
 
-```sh
-pnpm --filter @gertsai-examples/m9s-example demo:contracts
-```
+Open the [interactive `/contracts` page](../../examples/m9s-example-web/README.md#contracts-inspector) to run the examples against this checkout. To test exact versions from GitHub Packages outside the workspace, use the [standalone consumer](../../examples/standalone/released-contracts/README.md).
 
-Демо строит конфигурацию NATS, путь OpenAPI и параметры подписки без подключения к брокерам. [Руководство по SOLID](solid.ru.md) объясняет вывод, включая чтение ID двумя способами, прогресс загрузки и закрытие ресурсов.
+The [SOLID guide](solid.md) explains the implementation patterns behind the examples, including ID-only reads, ingestion progress, and resource cleanup. [На русском](solid.ru.md).
 
-## Что проверить перед обновлением
+## Checks before upgrading
 
-- **[entity-queries 2.0](../../packages/entity-queries/README.md).** Найдите вызовы `loadOne` с непустыми `constraints`. Раньше функция игнорировала их, теперь отклоняет до чтения из хранилища. Для выборки по условиям используйте `loadPage` и обрабатывайте страницу, а не одну запись. Для чтения по ID оставьте `loadOne` и проверьте, что запись содержит все поля области доступа как собственные свойства. Ключ с точкой трактуется буквально. Отсутствующее поле или ожидаемое значение `undefined` не дают доступа. Объекты сравниваются по ссылке.
-- **[HTTP-шлюз](../../packages/api-core/README.md).** По умолчанию лимит запросов считается по адресу прямого соединения. За прокси несколько клиентов могут попасть в одну группу. Задавайте собственный ключ, только если доверенный прокси очищает заголовки и клиенты не могут обратиться к сервису в обход него. Проверьте два разных клиента через свой прокси.
-- **[Ошибки HTTP](../../packages/api-envelope/README.md).** Проверьте, как клиент обрабатывает подтверждённые статусы 4xx и 5xx и признак повторной попытки. Числовой код произвольной ошибки Moleculer сам по себе не задаёт HTTP-статус.
-- **[NATS и OpenAPI](../../packages/api-core/README.md).** Передавайте имя пользователя вместе с паролем. Для документируемых действий указывайте публичный `openapi.path` с учётом точки монтирования шлюза. Сверьте результат `createOpenApiPaths` с фактическими маршрутами.
-- **[Pub/Sub 0.3](../../packages/api-pubsub/README.md).** Проверьте доступность подписок и настройки `flowControl`. Ранее неиспользованные параметры теперь влияют на обработку сообщений. Если подписку не удалось подготовить, запуск сервиса завершится ошибкой. Проверьте готовность сервиса на тестовом брокере перед переключением трафика.
+- **[entity-queries 2.0](../../packages/entity-queries/README.md).** Find `loadOne` calls with non-empty `constraints`. These were previously ignored; they now fail before storage access. Use `loadPage` for constrained queries and handle a page rather than a single record. For ID reads, keep `loadOne` and ensure the record owns every scope field as a property. Dotted keys are treated literally. A missing field or an expected value of `undefined` does not grant access. Objects are compared by reference.
+- **[HTTP gateway](../../packages/api-core/README.md).** By default, rate limits use the direct connection address. Behind a proxy, several clients may share a bucket. Set a custom key only when a trusted proxy sanitizes headers and clients cannot bypass it to reach the service. Test two distinct clients through your proxy.
+- **[HTTP errors](../../packages/api-envelope/README.md).** Check how the client handles confirmed 4xx and 5xx statuses and the retryability flag. A numeric code on an arbitrary Moleculer error does not, by itself, determine its HTTP status.
+- **[NATS and OpenAPI](../../packages/api-core/README.md).** Send the username together with the password. For documented actions, set the public `openapi.path` with the gateway mount point in mind. Compare `createOpenApiPaths` output with the actual routes.
+- **[Pub/Sub 0.3](../../packages/api-pubsub/README.md).** Check subscription availability and `flowControl` settings. Parameters that were previously unused now affect message handling. Service startup fails if a subscription cannot be prepared. Verify readiness against a test broker before switching traffic.
 
-Версию каждой зависимости сверяйте с установленным пакетом. Примеры в ветке разработки могут использовать ещё не опубликованные экспорты.
+Check dependency versions against the installed packages. Examples on the development branch may use exports that have not yet been published.

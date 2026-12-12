@@ -5,6 +5,13 @@
   "description": "Hexagonal Moleculer.js example consuming @gertsai/* packages",
   "license": "Apache-2.0",
   "main": "./dist/src/index.js",
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./demo-contracts": {
+      "types": "./scripts/contracts.ts",
+      "default": "./dist/scripts/contracts.js"
+    }
+  },
   "scripts": {
     "build": "tspc",
     "build:watch": "tspc --watch",
@@ -31,12 +38,14 @@
   "dependencies": {
     "@gertsai-examples/m9s-example-api-types": "workspace:*",
     "@gertsai/api-core": "workspace:*",
+    "@gertsai/api-pubsub": "workspace:*",
     "@gertsai/api-rlr": "workspace:*",
     "@gertsai/async-utils": "workspace:*",
     "@gertsai/auth-openfga": "workspace:*",
     "@gertsai/core": "workspace:*",
     "@gertsai/di": "workspace:*",
     "@gertsai/entity-audit": "workspace:*",
+    "@gertsai/entity-queries": "workspace:*",
     "@gertsai/entity-storage": "workspace:*",
     "@gertsai/errors": "workspace:*",
     "@gertsai/fetch": "workspace:*",
@@ -53,6 +62,7 @@
     "@gertsai/storage-core": "workspace:*",
     "@gertsai/tenant": "workspace:*",
     "@gertsai/tenant-resolver": "workspace:*",
+    "@google-cloud/pubsub": "^4.11.0",
     "@moleculer/channels": "^0.1.8",
     "@moleculer/workflows": "^0.1.2",
     "@openfga/sdk": "^0.8.1",
@@ -73,9 +83,6 @@
     "typia": "^9.7.0"
   },
   "devDependencies": {
-    "@gertsai/api-pubsub": "workspace:*",
-    "@gertsai/entity-queries": "workspace:*",
-    "@google-cloud/pubsub": "^4.11.0",
     "@openfga/syntax-transformer": "^0.2.0",
     "@standard-schema/spec": "^1.1.0",
     "@types/bcrypt": "^5.0.2",

@@ -22,22 +22,23 @@ test.describe('i18n locale negotiation (paraglide-js)', () => {
   test.skip(!RUN_E2E, 'set RUN_E2E=1 with the web dev server up on :5173');
 
   test('Accept-Language: ru renders Russian navigation', async ({ browser }) => {
-    const context = await browser.newContext({ extraHTTPHeaders: { 'Accept-Language': 'ru,en;q=0.5' } });
+    const context = await browser.newContext({ locale: 'ru', extraHTTPHeaders: { 'Accept-Language': 'ru,en;q=0.5' } });
     const page = await context.newPage();
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-    await expect(page.getByRole('link', { name: 'Загрузка' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Поиск' })).toBeVisible();
+    const nav = page.getByRole('navigation');
+    await expect(nav.getByRole('link', { name: 'Загрузка', exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Поиск', exact: true })).toBeVisible();
     await context.close();
   });
 
   test('cookie lang=en overrides Accept-Language: ru', async ({ browser }) => {
-    const context = await browser.newContext({ extraHTTPHeaders: { 'Accept-Language': 'ru' } });
+    const context = await browser.newContext({ locale: 'ru' });
     await context.addCookies([{ name: 'lang', value: 'en', url: 'http://localhost:5173' }]);
     const page = await context.newPage();
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.getByRole('link', { name: 'Ingest' })).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Ingest', exact: true })).toBeVisible();
     await context.close();
   });
 

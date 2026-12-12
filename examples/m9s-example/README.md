@@ -386,6 +386,9 @@ pnpm build
 pnpm --filter @gertsai-examples/m9s-example demo:contracts
 ```
 
+For the same results in a browser, open the [contracts inspector](../m9s-example-web/README.md#contracts-inspector).
+To run against published versions outside the workspace, use the [standalone consumer](../standalone/released-contracts/README.md).
+
 The command prints two sections in one JSON object:
 
 - `solid.progress` goes from `embedding` to `persisted:2` after saving two
@@ -461,7 +464,7 @@ socket burst of 10 attempts per `SSE_RATE_LIMIT_WINDOW_MS` and 50 concurrent
 streams per verified tenant. The built-in gateway limiter remains disabled
 with `rateLimit: null`.
 
-> **SOLID / RFC-032:** [Three applied examples](../../guides/api-core/solid.ru.md)
+> **SOLID / RFC-032:** [Three applied examples](../../guides/api-core/solid.md)
 > explain the optional ID projection, per-connection cleanup ownership and
 > injected ingest progress callback. The guide is an adaptation of narrow
 > contracts for this example, not a copy of the historical Orchestra code.

@@ -13,7 +13,7 @@ sources, not unmerged changes or verified registry availability.
 - [Task-based file retrieval map](https://raw.githubusercontent.com/gertsai/shared/main/guides/INDEX.md): Choose the smallest relevant guide and package contract.
 - [Package catalog](https://raw.githubusercontent.com/gertsai/shared/main/packages/INDEX.md): Canonical package README links grouped by task.
 - [Application patterns](https://raw.githubusercontent.com/gertsai/shared/main/guides/BUILDING-APPS.md): Composition patterns and repository-local references/templates requiring adaptation.
-- [Reference applications](https://raw.githubusercontent.com/gertsai/shared/main/examples/INDEX.md): Backend, hand-aligned API snapshot and web example.
+- [Reference applications](https://raw.githubusercontent.com/gertsai/shared/main/examples/INDEX.md): Backend, hand-aligned API snapshot, CLI, web inspector and standalone consumer of published versions.
 
 ## Optional
 

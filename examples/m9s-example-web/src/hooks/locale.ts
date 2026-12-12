@@ -14,6 +14,7 @@
  * Runs FIRST in `sequence(localeHandler, authHandler)` so subsequent handlers
  * (auth redirects, error pages) see the correct locale.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Handle } from '@sveltejs/kit';
 import {
   availableLanguageTags,
@@ -23,6 +24,10 @@ import {
 } from '$lib/i18n';
 
 const SUPPORTED: ReadonlySet<string> = new Set(availableLanguageTags);
+
+// A request may yield during rendering, while another request selects a different locale.
+const requestLocale = new AsyncLocalStorage<AvailableLanguageTag>();
+setLanguageTag(() => requestLocale.getStore() ?? sourceLanguageTag);
 
 function isSupported(tag: string): tag is AvailableLanguageTag {
   return SUPPORTED.has(tag);
@@ -65,9 +70,7 @@ export const localeHandler: Handle = ({ event, resolve }) => {
   const locale = resolveLocale(cookieValue, acceptLanguage);
 
   event.locals.locale = locale;
-  setLanguageTag(locale);
-
-  return resolve(event, {
+  return requestLocale.run(locale, () => resolve(event, {
     transformPageChunk: ({ html }) => html.replace('%lang%', locale),
-  });
+  }));
 };
