@@ -27,7 +27,7 @@ library does not by itself require ts-patch.
 ## Install safely
 
 The current registry is **GitHub Packages**, not public npm. Use the package's
-engines; the repository toolchain supports Node ^22.13.0, ^24.0.0 or >=26 and
+engines; the repository toolchain supports Node ^22.18.0, ^24.11.0 or >=26 and
 pnpm 10. Inject a **classic PAT** with read:packages and actual package access
 as NODE_AUTH_TOKEN using a secret manager. Do not expose its value or prefix.
 
@@ -105,6 +105,15 @@ and documentation ref. For a reusable typed integration also typecheck public
 imports with skipLibCheck:false in the consumer's supported configuration.
 Workspace/source-only execution is not proof of registry bytes. Candidate
 archive checks and post-publication registry checks are separate gates.
+
+For Pub/Sub 4.0.0 and 4.11.0, `pnpm check:package-consumers` tests unmodified
+packages on TypeScript 5.9.3. With TypeScript 7.0.2, `@google-cloud/precise-date`
+3.0.1 and 4.0.0 trigger TS8023 on `@extends external:Date`. The native fixture
+applies a [JSDoc-only patch](../.github/scripts/precise-date-ts7.patch) to the
+matching dependency and keeps `skipLibCheck: false`. Consumers need the same
+fix for those versions; the published libraries cannot apply it for them.
+The fixture installs the native checker as `@typescript/native` alongside
+`typescript@5.9.3` for typia 9, not as its compiler API replacement.
 
 ## Reuse application patterns
 

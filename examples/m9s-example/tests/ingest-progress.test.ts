@@ -99,8 +99,8 @@ beforeAll(async () => {
   vi.stubEnv('GERTSAI_TEST_SESSION_ALLOW', '1');
 
   const [actionModule, workerModule] = await Promise.all([
-    import('../src/services/ingest/src/actions/ingest-document.action'),
-    import('../src/services/ingest/src/queues/ingest-chunk.worker'),
+    import('../src/services/ingest/src/actions/ingest-document.action.js'),
+    import('../src/services/ingest/src/queues/ingest-chunk.worker.js'),
   ]);
 
   // Exercise the controller-generated handlers rather than invoking the use

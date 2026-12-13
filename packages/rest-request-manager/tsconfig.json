@@ -7,8 +7,6 @@
     "declarationMap": true,
     "skipLibCheck": true,
     "noEmitOnError": false,
-    "module": "CommonJS",
-    "moduleResolution": "node",
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],

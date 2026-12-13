@@ -169,7 +169,7 @@ const up = ['run', 'migrate:up'] as const;
 const down = ['run', 'migrate:down'] as const;
 const status = ['run', 'migrate:status'] as const;
 const target = (value: string) => [
-  'exec', 'ts-node', 'scripts/migrate.ts', `--target-version=${value}`,
+  'run', 'migrate', `--target-version=${value}`,
 ];
 
 describeOrSkip('real-infra :: migration runner', () => {
@@ -264,7 +264,8 @@ describeOrSkip('real-infra :: migration runner', () => {
       const pool = openPool();
       expect(await tableNames(pool)).toEqual([]);
 
-      failed(await run(['exec', 'ts-node', 'scripts/migrate.ts', '--unknown-mode']));
+      failed(await run(['run', 'migrate', '--unknown-mode']));
+      failed(await run([...down, '--target-version=2']));
       expect(await tableNames(pool)).toEqual([]);
     });
   });

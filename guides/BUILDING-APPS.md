@@ -124,9 +124,13 @@ set); `src/index.ts` initializes OTel **first**, side-effect-imports `./services
 (which calls `ApiController.configure` once and registers all controllers), then
 hands everything to `ApiController.Start`. Broker startup is guarded behind
 `require.main === module` so tests can import the entrypoint inertly. This is
-the reference application's **CommonJS + typia** build: `tspc` (ts-patch +
-typia), with `ts-node-dev` in development. It is not an ESM entrypoint recipe or
-a requirement for every consumer of the built ESM/CJS libraries.
+the reference application's **CommonJS + typia** build. The monorepo example
+uses TypeScript 7.0.2, `ttsc` 0.30.4 and `typia` 15.1.0; `ttsc` runs the typia
+transform. This example build also requires Go 1.26, and its first build may need
+network access to fetch and cache compiler components. These are repository
+build-tool requirements, not runtime requirements or new compiler requirements
+for consumers of the built ESM/CJS libraries. This is not an ESM entrypoint
+recipe.
 
 ```ts
 // src/index.ts — entrypoint. NEVER `new ServiceBroker()`.
@@ -626,8 +630,8 @@ domain ports with `vi.fn()`; e2e boots a real broker via `ApiController.Start`
 over in-memory store + mock embedder. **Real-infra** (`pnpm test:real-infra`,
 `VITEST_REAL_INFRA=1`) exercises live Postgres+pgvector / OpenFGA / Redis+BullMQ /
 Ollama, each suite auto-probing its dependency and `describe.skip`ping when
-absent. The critical build nuance: actions use `typia.createValidate<T>()`, only
-inlined by the `tspc` build into `dist/` — so e2e tests import runtime
+absent. The critical build nuance: actions use `typia.createValidate<T>()`, which the
+`ttsc` typia transform inlines into `dist/` — so e2e tests import runtime
 side-effects from the pre-built `dist/` via `createRequire` (CJS module identity
 with the controller registry). Deployment is `docker compose up -d` for a
 5-service stack (NATS/Redis/pgvector/OpenFGA/Ollama, localhost-bound,
@@ -677,7 +681,7 @@ side-effect uses CJS `require` — two `ApiController` class identities, empty
 `_controllers`. Route every test import through `createRequire(import.meta.url)`.
 
 **`NoTransformConfigurationError` on import.** You imported app runtime from
-`src/` in a test. `typia.createValidate<T>()` needs the `tspc` transform that
+`src/` in a test. `typia.createValidate<T>()` needs the `ttsc` transform that
 vitest's esbuild does not run — run `pnpm build` and import from `dist/`.
 
 **Search always returns 0 results.** Either two independent in-memory stores

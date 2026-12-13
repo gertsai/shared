@@ -1,0 +1,11 @@
+diff --git a/build/src/index.d.ts b/build/src/index.d.ts
+--- a/build/src/index.d.ts
++++ b/build/src/index.d.ts
+@@ -55,7 +55,6 @@
+  * in addition to several custom types as noted below.
+  *
+  * @class
+- * @extends external:Date
+  *
+  * @param {number|string|bigint|Date|DateTuple|DateStruct} [time] The time
+  *     value.

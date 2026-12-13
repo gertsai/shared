@@ -22,7 +22,7 @@
  *      assert the canonical wiring is intact.
  *
  * IMPORTANT — typia transformer requirement: m9s-example actions use
- * `typia.createValidate<T>()` which requires the `tspc` build step to
+ * `typia.createValidate<T>()` which requires the `ttsc` build step to
  * inject the transformed validator. vitest uses esbuild WITHOUT the typia
  * plugin, so source imports throw `NoTransformConfigurationError` at
  * module load. We therefore import the runtime side-effects from
@@ -291,6 +291,18 @@ describe('m9s-example e2e (broker.call) — Sprint 3.10 Wave 5 stack', () => {
       expect(errStr).toMatch(/Authentication required|UNAUTHORIZED/i);
     }
   }, 15_000);
+
+  it('rejects malformed document text for an authenticated caller', async () => {
+    await expect(broker.call('v1.ingest.document', {
+      docId: 'invalid-document',
+      text: 42,
+    }, {
+      meta: {
+        headers: { 'x-tenant-id': 'tenant-acme' },
+        testSession: makeAuthSession({ tenantId: 'tenant-acme' }),
+      },
+    })).rejects.toThrow(/invalid params/i);
+  });
 
   it('exercises ingest → search round-trip with X-Tenant-ID propagated through both calls', async () => {
     probeFrames.clear();

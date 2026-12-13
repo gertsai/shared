@@ -1,17 +1,19 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
   },
   "include": [
-    "scripts/migrate.ts",
-    "scripts/demo-contracts.ts",
     "tests/demo-api.test.ts",
     "tests/demo-solid.test.ts",
     "tests/wave37-tenant-brand.types.ts",
     "tests/uid-projection.example.test.ts",
     "tests/sse-ownership.test.ts",
-    "tests/ingest-progress.test.ts"
+    "tests/ingest-progress.test.ts",
+    "tests/action-params-validator.test.ts",
+    "tests/migration-cli.test.ts"
   ],
   "exclude": []
 }

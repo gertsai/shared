@@ -6,9 +6,7 @@
     "declaration": true,
     "declarationMap": true,
     "skipLibCheck": true,
-    "noEmitOnError": false,
-    "module": "CommonJS",
-    "moduleResolution": "node"
+    "noEmitOnError": false
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]

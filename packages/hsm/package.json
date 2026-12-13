@@ -48,13 +48,11 @@
     "clean": "rm -rf dist .tsbuildinfo *.tsbuildinfo",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/@typescript/native/bin/tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "bench": "vitest bench"
   },
   "devDependencies": {
-    "@ryoppippi/unplugin-typia": "^2.6.5",
-    "ts-patch": "^3.3.0",
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
