@@ -141,6 +141,12 @@ jobs:
             const validate = require('./.github/scripts/release-preflight.cjs');
             await validate({ github, context, core, statusPath: process.env.CHANGESET_STATUS_PATH });
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: echo "TTSC_GO_BINARY=$(command -v go)" >> "$GITHUB_ENV"
+
       - run: pnpm build
 
       - run: pnpm test

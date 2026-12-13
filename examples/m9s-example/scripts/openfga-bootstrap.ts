@@ -28,16 +28,7 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-
-// Lazy-loaded `@openfga/sdk` — re-exported by `@gertsai/auth-openfga` so
-// m9s-example doesn't carry a direct dependency. The module is fully typed
-// once loaded; we type-erase the import call to avoid a top-level ESM-only
-// `import` resolution at TypeScript compile time (this script is built as
-// CommonJS via tspc + tsconfig.module=CommonJS).
-//
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { OpenFgaClient } = require('@openfga/sdk') as typeof import('@openfga/sdk');
-type OpenFgaClient = InstanceType<typeof OpenFgaClient>;
+import { OpenFgaClient } from '@openfga/sdk';
 
 interface BootstrapTupleFile {
   readonly tuples: ReadonlyArray<{
@@ -122,9 +113,11 @@ function getOpenFgaApiUrl(): string {
 }
 
 async function readBootstrapTuples(): Promise<BootstrapTupleFile> {
-  // CommonJS: `__dirname` is the directory of THIS module after compilation.
-  // Resolve openfga/ relative to scripts/ — same when running from src/ or dist/.
-  const candidate = path.resolve(__dirname, '..', 'openfga', 'bootstrap-tuples.yaml');
+  const candidate = path.resolve(
+    __dirname,
+    __filename.endsWith('.ts') ? '../openfga' : '../../openfga',
+    'bootstrap-tuples.yaml',
+  );
   const buf = await fs.readFile(candidate, 'utf8');
   return parseBootstrapYaml(buf);
 }

@@ -9,15 +9,20 @@ fileGroups:
     - '**/*.spec.ts'
   configs:
     - 'package.json'
-    - 'tsconfig.json'
+    - 'tsconfig*.json'
+    - 'tsup.config.*'
+    - '/pnpm-lock.yaml'
 
 tasks:
   build:
-    command: 'tsc --build'
+    command: 'pnpm run build'
+    deps:
+      - '^:build'
     inputs:
       - '@group(sources)'
       - '@group(configs)'
       - '/tsconfig.base.json'
+      - '/tsup.config.ts'
     outputs:
       - 'dist'
     options:
@@ -35,7 +40,9 @@ tasks:
       cache: true
 
   typecheck:
-    command: 'tsc --noEmit'
+    command: 'pnpm run typecheck'
+    deps:
+      - '^:build'
     inputs:
       - '@group(sources)'
       - '@group(configs)'

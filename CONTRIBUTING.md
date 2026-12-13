@@ -9,9 +9,10 @@ infrastructure packages used across the gerts.ai ecosystem.
 2. Implement your change.
 3. Run the relevant local checks:
    ```sh
-   pnpm install
+   pnpm install --frozen-lockfile
    pnpm build
    pnpm test
+   pnpm typecheck
    ```
 4. For consumer-facing changes to public packages, create a changeset:
    ```sh
@@ -67,11 +68,21 @@ See the [Changesets guide](./.changeset/README.md) for details and official sour
 
 ## Local toolchain
 
-- Node 22.13+ LTS, Node 24 LTS, or Node 26+ for root release tooling
+- Node 22.18+ LTS, Node 24.11+ LTS, or Node 26+ for the workspace
 - pnpm 10.x
-- TypeScript 5.9+
+- TypeScript 7.0.2 checks library sources. The root `typescript` alias provides
+  the TypeScript 6 JavaScript API for ESLint and tsup 9 declaration generation.
+  Unlike tsup 8, tsup 9 does not inject the removed `baseUrl` option. Three libraries
+  also pin the older typia plugin's compiler API locally. Run `pnpm typecheck`
+  rather than a global `tsc` to use the native CLI in every library.
 - (Optional) [moonrepo](https://moonrepo.dev) — `pnpm dlx @moonrepo/cli` exposes
   task graph caching. The `pnpm` scripts work standalone.
+
+The monorepo's TypeScript and declaration-generation tools are maintainer
+tooling, not new runtime or installation requirements for package consumers.
+Building [`m9s-example`](./examples/m9s-example/README.md) additionally requires
+Go 1.26 (bundled with `ttsc` on supported platforms). The first build needs
+network access to fetch and cache compiler components.
 
 ## Adding a new package
 

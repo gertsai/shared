@@ -9,7 +9,7 @@ import semver from 'semver';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const registry = 'https://registry.npmjs.org';
 const timeout = 120_000;
-const publicRoots = ['@gertsai/api-core', '@gertsai/api-pubsub'];
+const publicRoots = ['@gertsai/api-core', '@gertsai/api-pubsub', '@gertsai/m9s-cache'];
 
 function publicRegistryEnvironment(userConfigPath) {
   const env = { ...process.env };
@@ -35,7 +35,7 @@ function run(command, args, cwd, extra = {}) {
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(' ')} failed (${result.status ?? result.signal})\n${result.stdout ?? ''}${result.stderr ?? ''}`);
+    throw new Error(`${command} ${args.join(' ')} failed (${result.status ?? result.signal}) in ${cwd}\n${result.stdout ?? ''}${result.stderr ?? ''}`);
   }
   return result.stdout;
 }
@@ -107,6 +107,7 @@ async function installConsumer(consumerDirectory, tarballs, pubsubVersion, userC
   deps['@google-cloud/pubsub'] = pubsubVersion;
   deps['@types/node'] = '^22.0.0';
   deps.moleculer = '^0.14.35';
+  deps.ioredis = '^5.8.0';
   deps.typia = '^9.7.0';
   deps.typescript = '5.9.3';
   const overrides = Object.fromEntries([...tarballs].map(([name, tarball]) => [name, `file:${tarball}`]));
@@ -120,23 +121,29 @@ async function installConsumer(consumerDirectory, tarballs, pubsubVersion, userC
     pnpm: { overrides },
   };
   await writeFile(join(consumerDirectory, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  await writeFile(join(consumerDirectory, 'tsconfig.json'), JSON.stringify({
-    compilerOptions: {
-      target: 'ES2022',
-      module: 'NodeNext',
-      moduleResolution: 'NodeNext',
-      strict: true,
-      skipLibCheck: false,
-      noEmit: true,
-      esModuleInterop: true,
-      types: ['node'],
-    },
-    include: ['consumer.mts', 'consumer.cts'],
+  const compilerOptions = {
+    target: 'ES2022',
+    strict: true,
+    skipLibCheck: false,
+    noEmit: true,
+    types: ['node'],
+  };
+  await writeFile(join(consumerDirectory, 'tsconfig.nodenext.json'), JSON.stringify({
+    compilerOptions: { ...compilerOptions, module: 'NodeNext', moduleResolution: 'NodeNext', esModuleInterop: true },
+    files: ['consumer.mts', 'consumer.cts'],
+  }, null, 2));
+  await writeFile(join(consumerDirectory, 'tsconfig.bundler.json'), JSON.stringify({
+    compilerOptions: { ...compilerOptions, module: 'ESNext', moduleResolution: 'Bundler' },
+    files: ['consumer.bundler.ts'],
   }, null, 2));
   const sample = `import { createGcpLoggerStream as createNodeGcpLoggerStream } from '@gertsai/api-core/runtime/node';
 import { createGcpLoggerStream as createMoleculerGcpLoggerStream } from '@gertsai/api-core/moleculer';
 import { ApiController, createOpenApiPaths } from '@gertsai/api-core/moleculer';
 import typia from 'typia';
+import { PipelineRunner } from '@gertsai/api-core/pipeline';
+import { CacheStore } from '@gertsai/m9s-cache';
+import { RedisCacheDriver } from '@gertsai/m9s-cache/redis';
+import { M9sCacheCacher } from '@gertsai/m9s-cache/moleculer';
 import type { SubscriptionProcessingEvents } from '@gertsai/api-pubsub';
 import { extractClientIp } from '@gertsai/api-core/contracts';
 import type { IncomingMessage } from 'node:http';
@@ -148,6 +155,10 @@ type Equal<Left, Right> =
   (<T>() => T extends Left ? 1 : 2) extends (<T>() => T extends Right ? 1 : 2)
     ? ((<T>() => T extends Right ? 1 : 2) extends (<T>() => T extends Left ? 1 : 2) ? true : false)
     : false;
+type _Pipeline = Assert<IsAny<typeof PipelineRunner> extends false ? true : false>;
+type _Cache = Assert<IsAny<typeof CacheStore> extends false ? true : false>;
+type _Redis = Assert<IsAny<typeof RedisCacheDriver> extends false ? true : false>;
+type _Cacher = Assert<IsAny<typeof M9sCacheCacher> extends false ? true : false>;
 type CallbackError = Parameters<NonNullable<SubscriptionProcessingEvents['error']>>[0];
 type _CallbackErrorIsNotAny = Assert<IsAny<CallbackError> extends false ? true : false>;
 type _StatusErrorIsNotAny = Assert<IsAny<StatusError> extends false ? true : false>;
@@ -212,13 +223,48 @@ void verifyOpenApiPaths;
   await writeFile(join(consumerDirectory, 'consumer.cts'), sample);
   await writeFile(join(consumerDirectory, 'consumer.bundler.ts'), sample);
 
-  run('pnpm', ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile', '--registry', registry], consumerDirectory, {
+  const install = () => run('pnpm', ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile', '--registry', registry], consumerDirectory, {
     env: publicRegistryEnvironment(userConfigPath),
   });
-  const tsc = join(consumerDirectory, 'node_modules', '.bin', 'tsc');
-  run(tsc, ['--project', 'tsconfig.json'], consumerDirectory);
-  run(tsc, ['--noEmit', '--strict', '--skipLibCheck', 'false', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--target', 'ES2022', '--types', 'node', 'consumer.bundler.ts'], consumerDirectory);
-  console.log(`Installed consumer graph passed for @google-cloud/pubsub ${pubsubVersion}`);
+  const check = (compiler) => {
+    const tsc = join(consumerDirectory, 'node_modules', compiler, 'bin', 'tsc');
+    for (const mode of ['nodenext', 'bundler']) {
+      run(process.execPath, [tsc, '--project', `tsconfig.${mode}.json`], consumerDirectory);
+    }
+  };
+  install();
+  check('typescript');
+  const smoke = `
+    import { createRequire } from 'node:module';
+    import { strictEqual } from 'node:assert';
+    const require = createRequire(import.meta.url);
+    for (const [entry, symbol] of Object.entries({
+      '@gertsai/api-core/pipeline': 'PipelineRunner',
+      '@gertsai/api-core/moleculer': 'ApiController',
+      '@gertsai/api-core/runtime/node': 'createGcpLoggerStream',
+      '@gertsai/api-core/contracts': 'extractClientIp',
+      '@gertsai/api-pubsub': 'createSubscriberSchemaFragment',
+      '@gertsai/m9s-cache': 'CacheStore',
+      '@gertsai/m9s-cache/moleculer': 'M9sCacheCacher',
+      '@gertsai/m9s-cache/redis': 'RedisCacheDriver',
+    })) {
+      strictEqual(typeof (await import(entry))[symbol], 'function', entry + ' import');
+      strictEqual(typeof require(entry)[symbol], 'function', entry + ' require');
+    }
+  `;
+  run(process.execPath, ['--input-type=module', '--eval', smoke], consumerDirectory);
+
+  // Typia 9 still needs the JS compiler. Only the native check needs the
+  // upstream JSDoc correction (TS8023); leave the 5.9 install untouched.
+  deps['@typescript/native'] = 'npm:typescript@7.0.2';
+  const dateVersion = pubsubVersion === '4.0.0' ? '3.0.1' : '4.0.0';
+  await writeFile(join(consumerDirectory, 'precise-date.patch'),
+    await readFile(join(root, '.github/scripts/precise-date-ts7.patch')));
+  manifest.pnpm.patchedDependencies = { [`@google-cloud/precise-date@${dateVersion}`]: 'precise-date.patch' };
+  await writeFile(join(consumerDirectory, 'package.json'), JSON.stringify(manifest, null, 2));
+  install();
+  check('@typescript/native');
+  console.log(`Pub/Sub ${pubsubVersion}: ESM/CJS, TS 5.9 stock, TS 7 with precise-date ${dateVersion} JSDoc patch passed`);
 }
 
 async function main() {

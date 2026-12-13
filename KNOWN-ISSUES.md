@@ -129,26 +129,14 @@ Without Redis: 289 tests pass, 48 skipped (35 test files: 27 passed, 8 skipped).
 ## 7. Peer-dependency warnings on install
 
 ```
-packages/core
-└─┬ @ryoppippi/unplugin-typia 2.6.5
-  └── ✕ unmet peer typescript@">=4.8.0 <5.9.0": found 5.9.3
-
 packages/m9s-cache
 └─┬ moleculer 0.14.35
   └── ✕ unmet peer redlock@^4.0.0: found 5.0.0-beta.2
 ```
 
-Both are warnings only. Build and tests pass.
-
-**TypeScript pin (Sprint 3.0.1, F-7):** TypeScript is intentionally pinned to
-the exact version `5.9.3` workspace-wide via the root `package.json` (single
-source of truth — individual `packages/*/package.json` no longer declare a
-`typescript` devDependency). The `@ryoppippi/unplugin-typia 2.6.5` peer range
-(`>=4.8.0 <5.9.0`) is therefore knowingly violated. Tracked: Sprint 3.x will
-either bump `@ryoppippi/unplugin-typia` to a release that widens the peer
-constraint, or pin workspace TS to a 5.8.x line if upstream typia is slow to
-update. The full test suite passes green on 5.9.3, so the warning is
-informational only.
+The previous `@ryoppippi/unplugin-typia` peer warning is resolved by using
+TypeScript 5.8.3 for that build plugin in `core`, `api-core` and `api-envelope`.
+Library source checks use TypeScript 7 independently of the plugin.
 
 The `redlock` warning is unchanged: `moleculer 0.14.35` declares
 `redlock@^4.0.0` as a peer, but `redlock@5.0.0-beta.2` is the only ESM-native
@@ -361,7 +349,7 @@ uses `PgClient` directly via `pg-document.repository.ts` per Amendment 2
 
 ## 13. Example migration CLI — resolved
 
-The strict `ts-node` migration CLI compiles and loads dotenv configuration.
+The original migration CLI used `ts-node`; the native example now uses `ttsx`.
 Two isolated live rounds each passed all 27 cases, including 11 real CLI cases.
 The CLI retains typia validation, transaction locking and rollback.
 EVID-096 records the repair; deprecated EVID-094 preserves the original failure.

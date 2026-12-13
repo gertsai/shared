@@ -27,13 +27,13 @@
  * ```
  */
 
-export type { paths, components, operations } from './generated/openapi-schema';
+export type { paths, components, operations } from './generated/openapi-schema.js';
 
 // Backward-compat alias for Wave 9 pre-seed consumers (Teammate C's m9s-example-web)
 // that imported `PlaceholderPaths` before Teammate B's snapshot landed. Equivalent
 // to `paths` from the real generated schema. Kept for source compatibility until
 // every consumer migrates to importing `paths` directly.
-export type { paths as PlaceholderPaths } from './generated/openapi-schema';
+export type { paths as PlaceholderPaths } from './generated/openapi-schema.js';
 
 // Type-only OpenAPI helper utilities — see `./openapi/types.ts` for the
 // `ApiEndpointsGenerator` / `OpenApiMapper` pipeline (no runtime exports
@@ -44,7 +44,7 @@ export type {
   Method,
   OpenApiGeneratorOptions,
   OpenApiMapper,
-} from './openapi/types';
+} from './openapi/types.js';
 
 // Wave 11.B (PRD-024) — JWT claims shared between backend sign+verify and
 // web verify. Closes EVID-036 CI-5 (drift risk from duplicated interfaces).
@@ -53,7 +53,7 @@ export type {
   JwtAccessClaims,
   JwtRefreshClaims,
   JwtKind,
-} from './jwt-claims';
+} from './jwt-claims.js';
 
 // Wave 12.E-fix-1 (PRD-038 FR-003 / EVID-053 CRIT-3) — canonical search
 // contract. Single source of truth for `SearchHit` so frontend and backend
@@ -63,7 +63,7 @@ export type {
   SearchHit,
   SearchQueryRequest,
   SearchQueryResponse,
-} from './search-types';
+} from './search-types.js';
 
 // Wave 12.E-fix-2 Phase 2 (PRD-039 / EVID-053 H-8) — canonical auth contracts.
 // Single source of truth for login/refresh/logout request+response shapes so
@@ -76,4 +76,4 @@ export type {
   RefreshResponse,
   LogoutRequest,
   LogoutResponse,
-} from './auth-types';
+} from './auth-types.js';

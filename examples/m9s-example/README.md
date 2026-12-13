@@ -185,10 +185,17 @@ vector ops; that integration is a future follow-up (Sprint 3.x).
 
 ## Run
 
+The example uses TypeScript 7.0.2, `ttsc` 0.30.4 and `typia` 15.1.0.
+Use [the workspace Node version](../../CONTRIBUTING.md#local-toolchain) and
+the Go 1.26 toolchain bundled with `ttsc` when available. Set `TTSC_GO_BINARY`
+to an absolute Go executable path to override it. The first build needs network access to fetch and
+cache compiler components. These are example build prerequisites; they do not
+change the runtime or installation requirements of the published libraries.
+
 ```bash
 # from monorepo root
-pnpm install
-pnpm --filter @gertsai-examples/m9s-example run build
+pnpm install --frozen-lockfile
+pnpm --filter '@gertsai-examples/m9s-example...' run build
 pnpm --filter @gertsai-examples/m9s-example run start
 ```
 
@@ -362,6 +369,7 @@ background BullMQ worker.
 ## Tests
 
 ```bash
+pnpm --filter '@gertsai-examples/m9s-example...' run build
 pnpm --filter @gertsai-examples/m9s-example run test
 ```
 
@@ -371,9 +379,9 @@ a real `InMemoryStorageProvider` + `Session` and verifies that
 `DocumentRepository.save` stamps `creator_uuid` / `created_at` on first
 write, refreshes `updated_*` on re-save (upsert), emits
 `STORAGE_EVENTS.ENTITY_CREATED`, and that `findById` strips the audit
-envelope back to the plain `Document` shape. The e2e test that boots a
-real broker is `it.skip`-ed by default — flip it on locally once you
-have run `pnpm run build`.
+envelope back to the plain `Document` shape. The default tests boot a local
+broker and check generated validators in `dist`. Rebuild after source changes
+and rerun those tests; Vitest does not track files loaded with `createRequire`.
 
 ## Transferred-contract demo
 
@@ -534,11 +542,12 @@ Redis adapter — out of scope for the unit suite.
 
 ## Status
 
-- Build: `tspc` (ts-patch + typia transform + path remap).
+- Build: TypeScript 7.0.2 with `ttsc` 0.30.4 and `typia` 15.1.0 (typia
+  transform; see prerequisites above).
 - Runtime: single-node Moleculer 0.14, no Redis required by default.
 - Auth: `AllowAllPermissionGate` by default; switch to
   `OpenFgaPermissionGate` in `services/ingest/lifecycle.ts` for real ReBAC.
-- Coverage: unit tests for both use cases (Vitest); e2e marked `skip`.
+- Coverage: unit tests, emitted validator checks and local broker tests.
 
 ## Swapping adapters
 
@@ -958,9 +967,9 @@ boot — convenient for the demo, **not** recommended for production).
 
 ```bash
 pnpm --filter @gertsai-examples/m9s-example install      # if not already installed
-pnpm --filter @gertsai-examples/m9s-example migrate:status   # → "0 applied / 1 pending"
+pnpm --filter @gertsai-examples/m9s-example migrate:status   # → "0 applied / 2 pending"
 pnpm --filter @gertsai-examples/m9s-example migrate:up
-pnpm --filter @gertsai-examples/m9s-example migrate:status   # → "1 applied / 0 pending"
+pnpm --filter @gertsai-examples/m9s-example migrate:status   # → "2 applied / 0 pending"
 ```
 
 Migration tooling is documented in [`migrations/README.md`](./migrations/README.md)

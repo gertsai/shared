@@ -35,4 +35,4 @@ export type {
   OpenApiGeneratorOptions,
   OpenApiMapper,
   ValueOf,
-} from './types';
+} from './types.js';

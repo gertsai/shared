@@ -88,7 +88,7 @@ restricted; argv validated via `typia.assert<MigrateCommand>`):
 | `pnpm migrate:status` | print applied + pending migrations; exit 0 |
 | `pnpm migrate:up` | apply all pending migrations in order; advisory lock held for the run |
 | `pnpm migrate:down` | roll back **one** migration (the most recent applied) |
-| `pnpm migrate:down --target-version=N` | roll back until `version > N` rows are gone (inclusive of versions > N) |
+| `pnpm run migrate --target-version=N` | apply or roll back migrations to reach version N |
 
 > **No `--file` / `--dir` overrides** (CWE-22 path traversal mitigation per
 > I-15). The migrations directory is hard-coded:
@@ -106,10 +106,10 @@ with deploy windows instead.
 - `migrate:down` with no flags → roll back exactly **one** migration (the
   highest-version applied row). Idempotent if there's nothing to roll back
   (exit 0, no-op).
-- `migrate:down --target-version=N` → roll back every migration with
-  `version > N`, in descending version order, each in its own transaction.
-  The argument is validated via `Number.isInteger` AND must satisfy
-  `0 ≤ N ≤ max_version`.
+- `pnpm run migrate --target-version=N` applies missing migrations up to N or
+  rolls back versions above N in descending order. N must be a safe decimal
+  integer between zero and the latest version. Combining a target with
+  `--down`, `--up` or `--status` fails before opening the database.
 - Rolling back the last migration leaves `pg_migrations` empty; the table
   itself is intentionally **not** dropped by `001_init_documents_chunks.down.sql`
   — the runner manages the row lifecycle separately. If you need a truly

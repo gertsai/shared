@@ -56,7 +56,7 @@ function makeConnection(ip: string, docId = 'document-1') {
 // import it after each test installs a one-slot cap.
 async function loadHandler() {
   vi.resetModules();
-  return (await import('../src/mol-services/sse-ingest.handler')).sseIngestAliasHandler;
+  return (await import('../src/mol-services/sse-ingest.handler.js')).sseIngestAliasHandler;
 }
 
 let runHandler: typeof sseIngestAliasHandler;
@@ -209,14 +209,14 @@ describe('SSE connection resource ownership', () => {
   it('closes terminal replay from the real emitter and releases the tenant slot', async () => {
     vi.doUnmock('../src/services/ingest/src/sse-emitter');
     vi.resetModules();
-    const emitter = await import('../src/services/ingest/src/sse-emitter');
+    const emitter = await import('../src/services/ingest/src/sse-emitter.js');
     const terminalEvents: SseEvent[] = [
       { kind: 'started', docId: 'document-1', ts: 1 },
       { kind: 'done', docId: 'document-1', ts: 2 },
     ];
     for (const event of terminalEvents) emitter.emitSse(event);
 
-    runHandler = (await import('../src/mol-services/sse-ingest.handler'))
+    runHandler = (await import('../src/mol-services/sse-ingest.handler.js'))
       .sseIngestAliasHandler;
     const connection = makeConnection('198.51.100.51');
     runHandler(connection.req, connection.res);

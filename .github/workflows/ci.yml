@@ -91,7 +91,15 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: echo "TTSC_GO_BINARY=$(command -v go)" >> "$GITHUB_ENV"
+
       - run: pnpm build
+
+      - run: pnpm --filter @gertsai-examples/m9s-example run demo:contracts
 
       - run: pnpm test
 
@@ -131,7 +139,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run build
+      - run: pnpm -r --filter './packages/*' --workspace-concurrency=1 run build
 
       - run: pnpm run publint
 
@@ -150,7 +158,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run build
+      - run: pnpm -r --filter './packages/*' --workspace-concurrency=1 run build
 
       - run: pnpm run attw
 

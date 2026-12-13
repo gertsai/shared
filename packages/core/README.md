@@ -44,10 +44,9 @@ pnpm add @gertsai/core
 yarn add @gertsai/core
 ```
 
-> **Build requirement.** This package uses [`typia`](https://typia.io/) for runtime validation,
-> which requires the [`ts-patch`](https://github.com/nonara/ts-patch) TypeScript transformer.
-> The `postinstall` hook runs `ts-patch install -s` automatically; the build command is `tspc`
-> (not `tsc`). If you fork or extend this package, keep `ts-patch` and `tspc` in your toolchain.
+> **Building from source.** Run `pnpm --filter @gertsai/core build` from the workspace.
+> The tsup plugin generates validators during bundling. Consumers of the built package
+> do not need to patch their compiler.
 
 Peer/runtime dependencies pulled in transitively: `@gertsai/llm-costs` (workspace), `zod`,
 `gpt-tokenizer`, `llm-info`, `typia`, `zod-to-json-schema`.
@@ -185,15 +184,13 @@ import { ModelRouter, calculateLlmCost, zodToResponseFormat } from '@gertsai/cor
 
 - **Version:** `0.1.0`
 - **Tier:** 3 — depends on `@gertsai/llm-costs` (tier 2)
-- **Build:** `tspc` (TypeScript + `ts-patch` + `typia` transformer). The `postinstall` hook
-  installs the patch automatically.
+- **Build:** tsup generates ESM, CommonJS and declarations. TypeScript 7 checks source types.
 - **Tests:** `vitest`. DB-integration tests for the deny-ledger (postgres / redis / hybrid)
   are skipped by default; they require a running database and run only in CI with Docker
   fixtures.
 - **Stability:** APIs are usable but pre-1.0; minor breaks may land in `0.x` releases. Track
   changes in the monorepo `CHANGELOG.md`.
-- **Peer warnings.** `@ryoppippi/unplugin-typia` declares `typescript@<5.9`; we ship 5.9.x.
-  Build and tests still pass — see `KNOWN-ISSUES.md` §5.
+- **Validation:** the build and test plugin uses a package-local TypeScript 5.8 compiler API.
 
 ## License
 

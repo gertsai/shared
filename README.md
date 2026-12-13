@@ -88,9 +88,10 @@ recovery.
 ## Develop
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm build
 pnpm test
+pnpm typecheck
 ```
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full workflow.

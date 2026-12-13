@@ -49,11 +49,8 @@ function parseCorsOrigins(): readonly string[] | '*' {
 
 const corsOrigin = parseCorsOrigins();
 
-// `package.json` is loaded at runtime and embedded into the response envelope
-// by createApiService. Resolved relative to `process.cwd()` (set by `pnpm start`
-// to the package directory) so the lookup works identically from `src/` (dev,
-// ts-node-dev) and `dist/src/` (compiled, `node dist/src/index.js`) — earlier
-// fixed-`require('../../package.json')` shifted by one level after compile.
+// Both development and compiled pnpm commands run from the package directory.
+// The manifest feeds the response envelope regardless of the script's location.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pkg = require(`${process.cwd()}/package.json`) as Record<string, unknown>;
 

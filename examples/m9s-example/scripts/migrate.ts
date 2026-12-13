@@ -6,8 +6,8 @@
  *   - `pg_advisory_xact_lock(<key>)` prevents concurrent runs (CWE-362).
  *   - CLI args restricted to `--up | --down | --status | --target-version=<int>`,
  *     validated via `typia.assert<MigrateCommand>` (m9s already has typia).
- *   - Migrations directory hard-coded `path.resolve(__dirname, '../migrations')`
- *     — NO `--file` / `--dir` overrides (CWE-22 path traversal).
+ *   - Migrations are read from the application directory, relative to this
+ *     script, with no `--file` or `--dir` override.
  *
  * Idempotent per ADR-011 I-3 — `pg_migrations` tracks applied versions; a
  * second run is a no-op. Runner uses `pg.Pool` directly (not `PgClient`)
@@ -33,7 +33,10 @@ interface MigrateTarget { readonly mode: 'target'; readonly version: number; }
 type MigrateCommand = MigrateUp | MigrateDown | MigrateStatus | MigrateTarget;
 
 const ADVISORY_LOCK_KEY = 9_311_001;
-const MIGRATIONS_DIR = path.resolve(__dirname, '../migrations');
+const MIGRATIONS_DIR = path.resolve(
+  __dirname,
+  __filename.endsWith('.ts') ? '../migrations' : '../../migrations',
+);
 const MIGRATION_FILE_RE = /^(\d{3})_([a-z0-9_]+)\.(up|down)\.sql$/;
 
 interface DiscoveredMigration {
@@ -93,28 +96,28 @@ async function main(): Promise<void> {
 }
 
 function parseArgv(argv: ReadonlyArray<string>): MigrateCommand {
-  const targetArg = argv.find((a) => a.startsWith('--target-version='));
+  const usage = 'Usage: migrate --up | --down | --status | --target-version=<int>';
+  const [arg] = argv;
+  if (argv.length !== 1 || !arg) throw new Error(usage);
   let raw: unknown;
-  if (argv.includes('--up')) {
+  if (arg === '--up') {
     raw = { mode: 'up' };
-  } else if (argv.includes('--down')) {
+  } else if (arg === '--down') {
     raw = { mode: 'down' };
-  } else if (argv.includes('--status')) {
+  } else if (arg === '--status') {
     raw = { mode: 'status' };
-  } else if (targetArg) {
-    const versionStr = targetArg.slice('--target-version='.length);
+  } else if (arg.startsWith('--target-version=')) {
+    const versionStr = arg.slice('--target-version='.length);
     if (!/^\d+$/.test(versionStr)) {
       throw new Error('--target-version must be a non-negative decimal integer.');
     }
     const version = Number(versionStr);
-    if (!Number.isInteger(version)) {
+    if (!Number.isSafeInteger(version)) {
       throw new Error('--target-version must be a non-negative decimal integer.');
     }
     raw = { mode: 'target', version };
   } else {
-    throw new Error(
-      'Usage: migrate --up | --down | --status | --target-version=<int>',
-    );
+    throw new Error(usage);
   }
   return typia.assert<MigrateCommand>(raw);
 }
